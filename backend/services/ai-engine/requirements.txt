@@ -1,11 +1,11 @@
 # Tagent AI Engine — local models only.
 # DO NOT add openai, anthropic, cohere, or any cloud LLM SDK here.
 
-fastapi==0.162.0
-uvicorn==0.54.0
-pydantic==2.14.1
-httpx>=0.28.1,<0.29.0
-redis==8.1.0
+fastapi==0.165.0
+uvicorn==0.55.0
+pydantic==2.14.4
+httpx>=0.29.0,<0.30.0
+redis==8.2.0
 python-dotenv==1.2.4
 ollama==0.6.3
 asyncpg==0.32.0
