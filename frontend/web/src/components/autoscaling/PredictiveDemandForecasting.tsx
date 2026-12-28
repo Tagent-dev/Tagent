@@ -77,16 +77,16 @@ const FALLBACK_STATS_MAP: Record<string, { peak: string; peakTime: string; event
 function CustomTooltip({ active, payload, label }: any) {
     if (!active || !payload?.length) return null;
     return (
-        <div className="rounded-md bg-[#0d1117]/95 border border-[#30363d] px-3 py-2 backdrop-blur-sm shadow-lg">
-            <p className="text-[11px] text-[#e6edf3] font-semibold mb-1">{label}</p>
+        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-lg">
+            <p className="mb-1 text-xs font-semibold text-slate-900">{label}</p>
             {payload.map((p: any, i: number) => (
                 p.value != null && (
-                    <div key={i} className="flex items-center justify-between gap-4 text-[10px]">
+                    <div key={i} className="flex items-center justify-between gap-4 text-xs">
                         <span className="flex items-center gap-1.5">
                             <span className="w-2 h-0.5 rounded-full" style={{ background: p.color }} />
-                            <span className="text-[#8b949e]">{p.name}</span>
+                            <span className="text-slate-500">{p.name}</span>
                         </span>
-                        <span className="text-[#e6edf3] font-mono font-bold">{p.value}</span>
+                        <span className="font-mono font-bold text-slate-900">{p.value}</span>
                     </div>
                 )
             ))}
@@ -130,16 +130,16 @@ export function PredictiveDemandForecasting() {
     const stats = statsMap[period] || { peak: "—", peakTime: "—", events: "—", growth: "—", confidence: "—" };
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
             {/* Header */}
-            <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[14px] font-semibold text-[#e6edf3]">Predictive Demand Forecasting</h3>
-                <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#0d1117] border border-[#30363d]">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">Predictive Demand Forecasting</h3>
+                <div className="flex w-fit items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
                     {PERIODS.map(p => (
                         <button
                             key={p}
                             onClick={() => setPeriod(p)}
-                            className={`px-2.5 h-6 rounded text-[10px] font-medium transition-colors ${period === p ? "bg-[#1f6feb]/20 text-[#58a6ff]" : "text-[#8b949e] hover:text-[#e6edf3]"}`}
+                            className={`h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 ${period === p ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-900"}`}
                         >
                             {p}
                         </button>
@@ -148,68 +148,74 @@ export function PredictiveDemandForecasting() {
             </div>
 
             {/* Chart */}
-            <div className="h-[220px] -mx-2">
-                <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                        <defs>
-                            <linearGradient id="actualGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#58a6ff" stopOpacity={0.3} />
-                                <stop offset="100%" stopColor="#58a6ff" stopOpacity={0} />
-                            </linearGradient>
-                            <linearGradient id="forecastGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#3fb950" stopOpacity={0.2} />
-                                <stop offset="100%" stopColor="#3fb950" stopOpacity={0} />
-                            </linearGradient>
-                            <linearGradient id="bandGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="#a371f7" stopOpacity={0.15} />
-                                <stop offset="100%" stopColor="#a371f7" stopOpacity={0} />
-                            </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#21262d" strokeOpacity={0.6} />
-                        <XAxis dataKey="time" tick={{ fill: "#6e7681", fontSize: 10 }} axisLine={{ stroke: "#21262d" }} tickLine={false} />
-                        <YAxis tick={{ fill: "#6e7681", fontSize: 10 }} axisLine={{ stroke: "#21262d" }} tickLine={false} domain={[0, "auto"]} label={{ value: "Replicas", angle: -90, position: "insideLeft", fill: "#8b949e", fontSize: 10 }} />
-                        <Tooltip content={<CustomTooltip />} />
-                        <Legend
-                            verticalAlign="top"
-                            height={28}
-                            iconType="line"
-                            wrapperStyle={{ fontSize: "10px", color: "#8b949e" }}
-                        />
-                        {/* Upper bound area */}
-                        <Area type="monotone" dataKey="upper" name="Upper Bound" stroke="#a371f7" strokeWidth={1.5} strokeDasharray="4 3" fill="url(#bandGrad)" connectNulls={false} dot={false} />
-                        {/* Lower bound */}
-                        <Area type="monotone" dataKey="lower" name="Lower Bound" stroke="#ec4899" strokeWidth={1.5} strokeDasharray="4 3" fill="none" connectNulls={false} dot={false} />
-                        {/* Forecast */}
-                        <Area type="monotone" dataKey="forecast" name="Forecast" stroke="#3fb950" strokeWidth={2.5} strokeDasharray="6 4" fill="url(#forecastGrad)" connectNulls={false} dot={false} activeDot={{ r: 5, fill: "#3fb950", stroke: "#0d1117", strokeWidth: 2 }} />
-                        {/* Actual */}
-                        <Area type="monotone" dataKey="actual" name="Actual" stroke="#58a6ff" strokeWidth={2.5} fill="url(#actualGrad)" connectNulls={false} dot={false} activeDot={{ r: 5, fill: "#58a6ff", stroke: "#0d1117", strokeWidth: 2 }} />
-                    </AreaChart>
-                </ResponsiveContainer>
-            </div>
+            {chartData.length === 0 ? (
+                <div className="flex h-[220px] items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50 text-center">
+                    <div><p className="text-sm font-medium text-slate-700">No forecast data available</p><p className="mt-1 text-xs text-slate-500">Prediction history will appear here when it is available.</p></div>
+                </div>
+            ) : (
+                <div className="-mx-2 h-[220px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                            <defs>
+                                <linearGradient id="actualGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stopColor="#2861d5" stopOpacity={0.24} />
+                                    <stop offset="100%" stopColor="#2861d5" stopOpacity={0} />
+                                </linearGradient>
+                                <linearGradient id="forecastGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stopColor="#059669" stopOpacity={0.18} />
+                                    <stop offset="100%" stopColor="#059669" stopOpacity={0} />
+                                </linearGradient>
+                                <linearGradient id="bandGrad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.12} />
+                                    <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                                </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="time" tick={{ fill: "#64748b", fontSize: 10 }} axisLine={{ stroke: "#e2e8f0" }} tickLine={false} />
+                            <YAxis tick={{ fill: "#64748b", fontSize: 10 }} axisLine={{ stroke: "#e2e8f0" }} tickLine={false} domain={[0, "auto"]} label={{ value: "Replicas", angle: -90, position: "insideLeft", fill: "#64748b", fontSize: 10 }} />
+                            <Tooltip content={<CustomTooltip />} />
+                            <Legend
+                                verticalAlign="top"
+                                height={28}
+                                iconType="line"
+                                wrapperStyle={{ fontSize: "10px", color: "#64748b" }}
+                            />
+                            {/* Upper bound area */}
+                            <Area type="monotone" dataKey="upper" name="Upper Bound" stroke="#3b82f6" strokeWidth={1.5} strokeDasharray="4 3" fill="url(#bandGrad)" connectNulls={false} dot={false} />
+                            {/* Lower bound */}
+                            <Area type="monotone" dataKey="lower" name="Lower Bound" stroke="#60a5fa" strokeWidth={1.5} strokeDasharray="4 3" fill="none" connectNulls={false} dot={false} />
+                            {/* Forecast */}
+                            <Area type="monotone" dataKey="forecast" name="Forecast" stroke="#059669" strokeWidth={2.5} strokeDasharray="6 4" fill="url(#forecastGrad)" connectNulls={false} dot={false} activeDot={{ r: 5, fill: "#059669", stroke: "#ffffff", strokeWidth: 2 }} />
+                            {/* Actual */}
+                            <Area type="monotone" dataKey="actual" name="Actual" stroke="#2861d5" strokeWidth={2.5} fill="url(#actualGrad)" connectNulls={false} dot={false} activeDot={{ r: 5, fill: "#2861d5", stroke: "#ffffff", strokeWidth: 2 }} />
+                        </AreaChart>
+                    </ResponsiveContainer>
+                </div>
+            )}
 
             {/* Bottom stats */}
-            <div className="grid grid-cols-4 gap-3 pt-3 border-t border-[#21262d]">
+            <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-4">
                 <div>
-                    <p className="text-[9.5px] text-[#8b949e]">Peak Replicas (Predicted)</p>
-                    <p className="text-[22px] font-bold text-[#e6edf3] font-mono leading-none mt-1">{stats.peak}</p>
-                    <p className="text-[9px] text-[#6e7681] mt-0.5">{stats.peakTime}</p>
+                    <p className="text-xs text-slate-500">Peak Replicas (Predicted)</p>
+                    <p className="mt-1 font-mono text-xl font-bold leading-none text-slate-900">{stats.peak}</p>
+                    <p className="mt-1 text-xs text-slate-500">{stats.peakTime}</p>
                 </div>
                 <div>
-                    <p className="text-[9.5px] text-[#8b949e]">Scale Events (Predicted)</p>
-                    <p className="text-[22px] font-bold text-[#e6edf3] font-mono leading-none mt-1">{stats.events}</p>
-                    <p className="text-[9px] text-[#6e7681] mt-0.5">Next period</p>
+                    <p className="text-xs text-slate-500">Scale Events (Predicted)</p>
+                    <p className="mt-1 font-mono text-xl font-bold leading-none text-slate-900">{stats.events}</p>
+                    <p className="mt-1 text-xs text-slate-500">Next period</p>
                 </div>
                 <div>
-                    <p className="text-[9.5px] text-[#8b949e]">Growth Trend</p>
-                    <p className="text-[22px] font-bold text-[#3fb950] font-mono leading-none mt-1">{stats.growth}</p>
-                    <p className="text-[9px] text-[#6e7681] mt-0.5">vs previous</p>
+                    <p className="text-xs text-slate-500">Growth Trend</p>
+                    <p className="mt-1 font-mono text-xl font-bold leading-none text-emerald-600">{stats.growth}</p>
+                    <p className="mt-1 text-xs text-slate-500">vs previous</p>
                 </div>
                 <div>
-                    <p className="text-[9.5px] text-[#8b949e]">Confidence</p>
-                    <p className="text-[22px] font-bold text-[#3fb950] font-mono leading-none mt-1">{stats.confidence}</p>
-                    <p className="text-[9px] text-[#f0883e] font-semibold mt-0.5">High</p>
+                    <p className="text-xs text-slate-500">Confidence</p>
+                    <p className="mt-1 font-mono text-xl font-bold leading-none text-emerald-600">{stats.confidence}</p>
+                    <p className="mt-1 text-xs font-semibold text-amber-600">High</p>
                 </div>
             </div>
-        </div>
+        </section>
     );
 }

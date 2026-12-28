@@ -13,18 +13,19 @@ Endpoints:
 - GET  /briefing/history      → past briefings
 """
 
+import json
+import os
+import time
+from datetime import UTC, datetime
+
+import httpx
 from fastapi import APIRouter
 from pydantic import BaseModel
-from app.providers import OllamaProvider
+
 from app.context import fetch_cluster_context
-import os
-import json
-import time
-import httpx
-from datetime import datetime
+from app.provider_router import provider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 MONITORING_URL = os.getenv("MONITORING_URL", "http://localhost:8082")
 REMEDIATION_URL = os.getenv("REMEDIATION_URL", "http://localhost:8084")
@@ -107,7 +108,7 @@ async def generate_briefing_internal() -> dict:
 
     # 5. Build final briefing
     briefing_id = f"BRF-{int(time.time())}"
-    now = datetime.utcnow()
+    now = datetime.now(UTC).replace(tzinfo=None)  # naive UTC; serialized with a trailing "Z"
 
     briefing = {
         "id": briefing_id,

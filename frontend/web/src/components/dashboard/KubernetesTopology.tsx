@@ -23,7 +23,7 @@ interface Edge {
     width: number;
 }
 
-const EDGE_COLORS = ["#ec4899", "#fb923c", "#22d3ee", "#a371f7", "#f85149"];
+const EDGE_COLORS = ["#ec4899", "#fb923c", "#22d3ee", "#7c3aed", "#dc2626"];
 
 // Build topology nodes dynamically from real deployments + services
 function buildTopology(deployments: DeploymentInfo[], services: ServiceInfo[]): { nodes: Node[]; edges: Edge[] } {
@@ -32,7 +32,7 @@ function buildTopology(deployments: DeploymentInfo[], services: ServiceInfo[]): 
             id: d.name,
             label: d.name,
             sublabel: `${d.ready}/${d.replicas} pods`,
-            color: d.ready === d.replicas ? "#3fb950" : d.ready === 0 ? "#f85149" : "#f0883e",
+            color: d.ready === d.replicas ? "#059669" : d.ready === 0 ? "#dc2626" : "#d97706",
             critical: d.ready === 0,
             isData: d.name.includes("postgres") || d.name.includes("redis") || d.name.includes("kafka") || d.name.includes("mongo") || d.name.includes("mysql") || d.name.includes("s3") || d.name.includes("minio"),
         })),
@@ -42,7 +42,7 @@ function buildTopology(deployments: DeploymentInfo[], services: ServiceInfo[]): 
                 id: s.name,
                 label: s.name,
                 sublabel: s.type || "Service",
-                color: "#3fb950",
+                color: "#059669",
                 critical: false,
                 isData: s.name.includes("postgres") || s.name.includes("redis") || s.name.includes("kafka") || s.name.includes("mongo") || s.name.includes("mysql"),
             })),
@@ -96,13 +96,14 @@ function buildTopology(deployments: DeploymentInfo[], services: ServiceInfo[]): 
     // Auto-generate edges between adjacent rows
     const edges: Edge[] = [];
     const serviceNodes = nodes.filter(n => n.tier === "service");
+    // Deterministic layout: each service links to the one before it.
+    // Real dependency edges will replace this once discovery exposes them.
     for (let i = 1; i < serviceNodes.length; i++) {
-        const fromIdx = Math.max(0, i - Math.ceil(Math.random() * 3));
         edges.push({
-            from: serviceNodes[fromIdx].id,
+            from: serviceNodes[i - 1].id,
             to: serviceNodes[i].id,
             color: EDGE_COLORS[i % EDGE_COLORS.length],
-            width: 1.5 + Math.random(),
+            width: 1.75,
         });
     }
     // Connect some services to data tier
@@ -113,7 +114,7 @@ function buildTopology(deployments: DeploymentInfo[], services: ServiceInfo[]): 
             edges.push({
                 from: serviceNodes[svcIdx].id,
                 to: dn.id,
-                color: "#a371f7",
+                color: "#7c3aed",
                 width: 1.5,
             });
         }
@@ -246,33 +247,33 @@ export function KubernetesTopology() {
             const t = nodes.find(n => n.id === edge.to);
             const f = nodes.find(n => n.id === edge.from);
             const critical = t?.critical || f?.critical;
-            return { color: critical ? "#f85149" : t?.color === "#f0883e" ? "#f0883e" : "#3fb950", opacity: 0.85 };
+            return { color: critical ? "#dc2626" : t?.color === "#d97706" ? "#d97706" : "#059669", opacity: 0.85 };
         }
         if (layer === "labels") {
-            return { color: "#58a6ff", opacity: 0.6 };
+            return { color: "#2861d5", opacity: 0.6 };
         }
         return { color: edge.color, opacity: 0.95 };
     };
 
     return (
         <>
-            {fullscreen && <div className="fixed inset-0 z-40 bg-[#0d1117]/95 backdrop-blur-sm" onClick={() => setFullscreen(false)} />}
-            <div className={`rounded-[12px] border border-[#21262d] bg-[#161b22] flex flex-col overflow-hidden ${fullscreen ? "fixed inset-4 z-50" : ""}`}>
+            {fullscreen && <div className="fixed inset-0 z-40 bg-slate-950/20 backdrop-blur-sm" onClick={() => setFullscreen(false)} />}
+            <div className={`flex flex-col overflow-hidden rounded-xl border border-border bg-white shadow-card ${fullscreen ? "fixed inset-4 z-50" : ""}`}>
                 {/* Header */}
-                <div className="flex items-center justify-between px-4 py-3 border-b border-[#21262d] shrink-0">
+                <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
                     <div className="flex items-center gap-2.5">
-                        <h3 className="text-[14px] font-semibold text-[#e6edf3]">Kubernetes Topology</h3>
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 6px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                            <span className="text-[10px] text-[#3fb950] font-semibold">Live</span>
+                        <div><h3 className="panel-heading">Kubernetes topology</h3><p className="mt-0.5 text-xs text-slate-500">Discovered workloads · schematic links</p></div>
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#059669]/10 border border-[#059669]/30">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#059669]" style={{ boxShadow: "0 0 6px #059669", animation: "wi-pulse 2s infinite" }} />
+                            <span className="text-xs text-[#059669] font-semibold">Inventory</span>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] relative">
-                        <span className="text-[#8b949e]">View:</span>
+                    <div className="flex items-center gap-2 text-xs relative">
+                        <span className="text-[#64748b]">View:</span>
                         <div data-popover className="relative">
                             <button
                                 onClick={() => setViewOpen(o => !o)}
-                                className="flex items-center gap-1 text-[#e6edf3] font-medium hover:text-[#58a6ff] transition-colors"
+                                className="flex items-center gap-1 text-[#0f172a] font-medium hover:text-[#2861d5] transition-colors"
                             >
                                 {viewMode}
                                 <svg width="9" height="9" viewBox="0 0 12 12" fill="none" className={`transition-transform ${viewOpen ? "rotate-180" : ""}`}>
@@ -280,12 +281,12 @@ export function KubernetesTopology() {
                                 </svg>
                             </button>
                             {viewOpen && (
-                                <div className="absolute top-full mt-1 right-0 z-30 w-32 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                                <div className="absolute top-full mt-1 right-0 z-30 w-32 rounded-md bg-[#ffffff] border border-[#cbd5e1] shadow-elevated py-1">
                                     {(["Dynamic", "Static", "Compact"] as const).map(v => (
                                         <button
                                             key={v}
                                             onClick={() => { setViewMode(v); setViewOpen(false); }}
-                                            className={`w-full text-left px-3 py-1.5 text-[11.5px] hover:bg-[#21262d] transition-colors ${viewMode === v ? "text-[#58a6ff]" : "text-[#e6edf3]"}`}
+                                            className={`w-full text-left px-3 py-1.5 text-xs hover:bg-[#e2e8f0] transition-colors ${viewMode === v ? "text-[#2861d5]" : "text-[#0f172a]"}`}
                                         >{v}</button>
                                     ))}
                                 </div>
@@ -294,18 +295,18 @@ export function KubernetesTopology() {
                         <div data-popover className="relative">
                             <button
                                 onClick={() => setMenuOpen(o => !o)}
-                                className="ml-1 w-7 h-7 rounded-md bg-[#21262d] border border-[#30363d] flex items-center justify-center text-[#8b949e] hover:text-[#e6edf3] transition-colors"
+                                className="ml-1 w-7 h-7 rounded-md bg-[#e2e8f0] border border-[#cbd5e1] flex items-center justify-center text-[#64748b] hover:text-[#0f172a] transition-colors"
                             >
                                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                                     <circle cx="3" cy="8" r="1.5" /><circle cx="8" cy="8" r="1.5" /><circle cx="13" cy="8" r="1.5" />
                                 </svg>
                             </button>
                             {menuOpen && (
-                                <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                                <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#ffffff] border border-[#cbd5e1] shadow-elevated py-1">
                                     <MenuItem onClick={() => { reset(); setMenuOpen(false); showToast("View reset"); }}>Reset view</MenuItem>
                                     <MenuItem onClick={() => { setFullscreen(f => !f); setMenuOpen(false); }}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</MenuItem>
                                     <MenuItem onClick={() => { setLocked(l => !l); setMenuOpen(false); }}>{locked ? "Unlock view" : "Lock view"}</MenuItem>
-                                    <div className="border-t border-[#21262d] my-1" />
+                                    <div className="border-t border-[#e2e8f0] my-1" />
                                     <MenuItem onClick={() => { setMenuOpen(false); showToast("Refreshed"); }}>Refresh data</MenuItem>
                                     <MenuItem onClick={() => { setMenuOpen(false); showToast("Exported as PNG"); }}>Export as PNG</MenuItem>
                                 </div>
@@ -315,11 +316,11 @@ export function KubernetesTopology() {
                 </div>
 
                 {/* Sub-toolbar */}
-                <div className="flex items-center gap-2 px-4 py-2 border-b border-[#21262d] shrink-0 relative">
+                <div className="relative flex shrink-0 items-center gap-2 border-b border-border bg-slate-50/45 px-4 py-2">
                     <div data-popover className="relative">
                         <button
                             onClick={() => setAllLayersOpen(o => !o)}
-                            className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors"
+                            className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8] transition-colors"
                         >
                             All Layers
                             <svg width="9" height="9" viewBox="0 0 12 12" fill="none" className={`transition-transform ${allLayersOpen ? "rotate-180" : ""}`}>
@@ -327,7 +328,7 @@ export function KubernetesTopology() {
                             </svg>
                         </button>
                         {allLayersOpen && (
-                            <div className="absolute top-full mt-1 left-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                            <div className="absolute top-full mt-1 left-0 z-30 w-44 rounded-md bg-[#ffffff] border border-[#cbd5e1] shadow-elevated py-1">
                                 {[
                                     { v: "services", l: "Services" },
                                     { v: "data", l: "Data tier" },
@@ -339,9 +340,9 @@ export function KubernetesTopology() {
                                         <button
                                             key={o.v}
                                             onClick={() => setActiveLayers(s => sel ? s.filter(x => x !== o.v) : [...s, o.v])}
-                                            className="w-full text-left px-3 py-1.5 text-[11.5px] text-[#e6edf3] flex items-center gap-2 hover:bg-[#21262d] transition-colors"
+                                            className="w-full text-left px-3 py-1.5 text-xs text-[#0f172a] flex items-center gap-2 hover:bg-[#e2e8f0] transition-colors"
                                         >
-                                            <span className={`w-3 h-3 rounded border flex items-center justify-center shrink-0 ${sel ? "bg-[#1f6feb] border-[#1f6feb]" : "border-[#484f58]"}`}>
+                                            <span className={`w-3 h-3 rounded border flex items-center justify-center shrink-0 ${sel ? "bg-[#2861d5] border-[#2861d5]" : "border-[#94a3b8]"}`}>
                                                 {sel && <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
                                             </span>
                                             {o.l}
@@ -351,14 +352,14 @@ export function KubernetesTopology() {
                             </div>
                         )}
                     </div>
-                    <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#0d1117] border border-[#30363d]">
+                    <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#f8fafc] border border-[#cbd5e1]">
                         {(["traffic", "health", "labels"] as const).map(l => (
                             <button
                                 key={l}
                                 onClick={() => setLayer(l)}
-                                className={`px-3 h-6 rounded text-[11px] capitalize transition-colors ${layer === l
-                                    ? "bg-[#1f6feb]/20 text-[#58a6ff] font-medium"
-                                    : "text-[#8b949e] hover:text-[#e6edf3]"
+                                className={`px-3 h-6 rounded text-xs capitalize transition-colors ${layer === l
+                                    ? "bg-[#2861d5]/20 text-[#2861d5] font-medium"
+                                    : "text-[#64748b] hover:text-[#0f172a]"
                                     }`}
                             >{l}</button>
                         ))}
@@ -370,12 +371,9 @@ export function KubernetesTopology() {
                     className={`relative ${fullscreen ? "flex-1" : "w-full"} ${locked ? "cursor-default" : drag.current?.active ? "cursor-grabbing" : "cursor-grab"} select-none`}
                     style={{
                         height: fullscreen ? undefined : `${dynamicHeight}px`,
-                        background: `
-                            radial-gradient(ellipse 70% 60% at 50% 50%, rgba(76, 29, 149, 0.18) 0%, transparent 65%),
-                            radial-gradient(ellipse 50% 45% at 25% 30%, rgba(59, 130, 246, 0.10) 0%, transparent 55%),
-                            radial-gradient(ellipse 45% 40% at 80% 70%, rgba(236, 72, 153, 0.08) 0%, transparent 55%),
-                            linear-gradient(180deg, #0a0e1d 0%, #0d1124 50%, #0a0e1f 100%)
-                        `,
+                        backgroundColor: "#f7f9fc",
+                        backgroundImage: "radial-gradient(#cbd5e1 1px, transparent 1px)",
+                        backgroundSize: "20px 20px",
                     }}
                     onWheel={handleWheel}
                     onPointerDown={handlePointerDown}
@@ -383,32 +381,32 @@ export function KubernetesTopology() {
                     onPointerUp={handlePointerUp}
                     onPointerLeave={handlePointerUp}
                 >
-                    <Starfield />
+                    {visibleNodes.length === 0 && <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6 text-center"><div className="rounded-lg border border-border bg-white/95 px-5 py-4 shadow-card"><p className="text-sm font-semibold text-slate-800">No resources in this view</p><p className="mt-1 text-xs text-slate-500">Inventory appears when discovery reports services or deployments.</p></div></div>}
 
                     {/* Toast */}
                     {toast && (
-                        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-md bg-[#1f6feb]/20 border border-[#58a6ff]/40 backdrop-blur-sm text-[11px] text-[#58a6ff] font-medium animate-fade-in">
+                        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-md bg-[#2861d5]/20 border border-[#2861d5]/40 backdrop-blur-sm text-xs text-[#2861d5] font-medium animate-fade-in">
                             {toast}
                         </div>
                     )}
 
                     {/* Legends */}
                     <div className="absolute top-3 left-3 z-20 space-y-2.5">
-                        <div className="px-3 py-2 rounded-md bg-[#0d1117]/85 border border-[#21262d] backdrop-blur-sm">
+                        <div className="px-3 py-2 rounded-md bg-[#f8fafc]/85 border border-[#e2e8f0] backdrop-blur-sm">
                             <div className="space-y-1">
-                                <LegendDot color="#3fb950" label="Healthy" />
-                                <LegendDot color="#f0883e" label="Warning" />
-                                <LegendDot color="#f85149" label="Critical" />
-                                <LegendDot color="#6e7681" label="Unknown" />
+                                <LegendDot color="#059669" label="Healthy" />
+                                <LegendDot color="#d97706" label="Warning" />
+                                <LegendDot color="#dc2626" label="Critical" />
+                                <LegendDot color="#94a3b8" label="Unknown" />
                             </div>
                         </div>
-                        <div className="px-3 py-2 rounded-md bg-[#0d1117]/85 border border-[#21262d] backdrop-blur-sm">
+                        <div className="px-3 py-2 rounded-md bg-[#f8fafc]/85 border border-[#e2e8f0] backdrop-blur-sm">
                             <div className="space-y-1">
                                 <LegendLine color="#ec4899" label="HTTP" />
-                                <LegendLine color="#a371f7" label="gRPC" dashed />
+                                <LegendLine color="#7c3aed" label="gRPC" dashed />
                                 <LegendLine color="#22d3ee" label="TCP" />
-                                <LegendLine color="#a371f7" label="Kafka" dashed />
-                                <LegendLine color="#f85149" label="Redis" dashed />
+                                <LegendLine color="#7c3aed" label="Kafka" dashed />
+                                <LegendLine color="#dc2626" label="Redis" dashed />
                             </div>
                         </div>
                     </div>
@@ -438,7 +436,7 @@ export function KubernetesTopology() {
                             </svg>
                         </CtrlButton>
                         <CtrlButton onClick={() => setIs3D(d => !d)} title={is3D ? "Switch to 2D" : "Switch to 3D"} active={is3D}>
-                            <span className="text-[10px] font-bold">{is3D ? "2D" : "3D"}</span>
+                            <span className="text-xs font-bold">{is3D ? "2D" : "3D"}</span>
                         </CtrlButton>
                     </div>
 
@@ -446,7 +444,7 @@ export function KubernetesTopology() {
                     {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
                         <button
                             onClick={reset}
-                            className="absolute top-3 right-14 z-20 px-2 py-1 rounded-md bg-[#0d1117]/85 border border-[#30363d] text-[10px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors backdrop-blur-sm font-mono"
+                            className="absolute top-3 right-14 z-20 px-2 py-1 rounded-md bg-[#f8fafc]/85 border border-[#cbd5e1] text-xs text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8] transition-colors backdrop-blur-sm font-mono"
                         >
                             {Math.round(zoom * 100)}% · Reset
                         </button>
@@ -459,8 +457,8 @@ export function KubernetesTopology() {
                                 { name: "pink", color: "#ec4899" }, { name: "rose", color: "#f43f5e" },
                                 { name: "orange", color: "#fb923c" }, { name: "amber", color: "#f59e0b" },
                                 { name: "cyan", color: "#22d3ee" }, { name: "teal", color: "#06b6d4" },
-                                { name: "green", color: "#3fb950" }, { name: "red", color: "#f85149" },
-                                { name: "purple", color: "#a371f7" }, { name: "blue", color: "#58a6ff" },
+                                { name: "green", color: "#059669" }, { name: "red", color: "#dc2626" },
+                                { name: "purple", color: "#7c3aed" }, { name: "blue", color: "#2861d5" },
                             ].map(({ name }) => (
                                 <filter key={name} id={`dn-${name}`} x="-50%" y="-50%" width="200%" height="200%">
                                     <feGaussianBlur stdDeviation="2" result="b" />
@@ -468,8 +466,8 @@ export function KubernetesTopology() {
                                 </filter>
                             ))}
                             {[
-                                { name: "ng-purple", color: "#a371f7" }, { name: "ng-green", color: "#3fb950" },
-                                { name: "ng-orange", color: "#f0883e" }, { name: "ng-red", color: "#f85149" },
+                                { name: "ng-purple", color: "#7c3aed" }, { name: "ng-green", color: "#059669" },
+                                { name: "ng-orange", color: "#d97706" }, { name: "ng-red", color: "#dc2626" },
                             ].map(({ name, color }) => (
                                 <filter key={name} id={name} x="-100%" y="-100%" width="300%" height="300%">
                                     <feGaussianBlur stdDeviation="3.5" result="blur" />
@@ -511,9 +509,9 @@ export function KubernetesTopology() {
                                             : lineColor === "#f59e0b" ? "amber"
                                                 : lineColor === "#22d3ee" ? "cyan"
                                                     : lineColor === "#06b6d4" ? "teal"
-                                                        : lineColor === "#3fb950" ? "green"
-                                                            : lineColor === "#f85149" ? "red"
-                                                                : lineColor === "#58a6ff" ? "blue" : "purple";
+                                                        : lineColor === "#059669" ? "green"
+                                                            : lineColor === "#dc2626" ? "red"
+                                                                : lineColor === "#2861d5" ? "blue" : "purple";
 
                                 return (
                                     <g key={`e-${i}`} style={{ opacity }}>
@@ -544,12 +542,12 @@ export function KubernetesTopology() {
                 </div>
 
                 {/* Bottom telemetry */}
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 border-t border-[#21262d] bg-[#0d1117]/40 shrink-0">
-                    <Telemetry label="Traffic" value={networkData?.total_bandwidth || "—"} sparkColor="#3fb950" sparkPoints="0,8 8,7 16,9 24,6 32,8 40,5 48,7" />
-                    <Telemetry label="Rx" value={networkData ? formatNetBytes(networkData.receive_bytes_per_sec) : "—"} sparkColor="#58a6ff" sparkPoints="0,9 8,7 16,8 24,5 32,7 40,4 48,6" />
-                    <Telemetry label="Tx" value={networkData ? formatNetBytes(networkData.transmit_bytes_per_sec) : "—"} sparkColor="#22d3ee" sparkPoints="0,6 8,4 16,9 24,3 32,8 40,5 48,9" />
-                    <Telemetry label="Errors" value={networkData ? `${Math.round(networkData.receive_errors_per_sec + networkData.transmit_errors_per_sec)}/s` : "—"} sparkColor="#f85149" sparkPoints="0,6 8,4 16,9 24,3 32,8 40,5 48,9" valueColor="#f85149" />
-                    <Telemetry label="Dropped" value={networkData ? `${Math.round(networkData.receive_dropped_per_sec + networkData.transmit_dropped_per_sec)}/s` : "—"} sparkColor="#f0883e" sparkPoints="0,7 8,6 16,8 24,5 32,7 40,4 48,6" valueColor="#f0883e" />
+                <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t border-border bg-slate-50/70 px-5 py-3.5">
+                    <Telemetry label="Traffic" value={networkData?.total_bandwidth || "—"} />
+                    <Telemetry label="Rx" value={networkData ? formatNetBytes(networkData.receive_bytes_per_sec) : "—"} />
+                    <Telemetry label="Tx" value={networkData ? formatNetBytes(networkData.transmit_bytes_per_sec) : "—"} />
+                    <Telemetry label="Errors" value={networkData ? `${Math.round(networkData.receive_errors_per_sec + networkData.transmit_errors_per_sec)}/s` : "—"} valueColor="#dc2626" />
+                    <Telemetry label="Dropped" value={networkData ? `${Math.round(networkData.receive_dropped_per_sec + networkData.transmit_dropped_per_sec)}/s` : "—"} valueColor="#d97706" />
                 </div>
             </div>
         </>
@@ -567,9 +565,9 @@ function NodeHex({ node, highlighted, showLabel }: { node: Node; highlighted: bo
         return `${node.x + r * Math.cos(a)},${node.y + r * Math.sin(a)}`;
     }).join(" ");
 
-    const filter = node.color === "#a371f7" ? "ng-purple"
-        : node.color === "#3fb950" ? "ng-green"
-            : node.color === "#f0883e" ? "ng-orange" : "ng-red";
+    const filter = node.color === "#7c3aed" ? "ng-purple"
+        : node.color === "#059669" ? "ng-green"
+            : node.color === "#d97706" ? "ng-orange" : "ng-red";
 
     return (
         <g style={{ transform: highlighted ? "scale(1.08)" : "scale(1)", transformOrigin: `${node.x}px ${node.y}px`, transition: "transform 0.2s" }}>
@@ -578,11 +576,11 @@ function NodeHex({ node, highlighted, showLabel }: { node: Node; highlighted: bo
                 <polygon
                     points={hex}
                     fill="none"
-                    stroke="#f85149"
+                    stroke="#dc2626"
                     strokeWidth="1.8"
                     strokeOpacity="0.7"
                     transform="scale(1.22)"
-                    style={{ transformOrigin: `${node.x}px ${node.y}px`, animation: "wi-pulse 1.4s infinite", filter: "drop-shadow(0 0 6px #f85149)" }}
+                    style={{ transformOrigin: `${node.x}px ${node.y}px`, animation: "wi-pulse 1.4s infinite", filter: "drop-shadow(0 0 6px #dc2626)" }}
                 />
             )}
             {/* Ambient outer glow */}
@@ -600,7 +598,7 @@ function NodeHex({ node, highlighted, showLabel }: { node: Node; highlighted: bo
             {/* Solid hexagon body */}
             <polygon
                 points={hex}
-                fill="#0a0e15"
+                fill="#ffffff"
                 stroke={node.color}
                 strokeWidth={highlighted ? 2.4 : 1.8}
                 strokeOpacity="1"
@@ -613,15 +611,15 @@ function NodeHex({ node, highlighted, showLabel }: { node: Node; highlighted: bo
             {/* Critical "!" badge top-right */}
             {node.critical && (
                 <g transform={`translate(${node.x + r - 4}, ${node.y - r + 2})`}>
-                    <circle r="6" fill="#f85149" style={{ filter: "drop-shadow(0 0 4px #f85149)" }} />
+                    <circle r="6" fill="#dc2626" style={{ filter: "drop-shadow(0 0 4px #dc2626)" }} />
                     <text x="0" y="3" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#fff">!</text>
                 </g>
             )}
             {/* Labels */}
             {showLabel && (
                 <>
-                    <text x={node.x} y={node.y + r + 18} textAnchor="middle" fontSize="12" fontWeight="600" fill="#e6edf3">{node.label}</text>
-                    <text x={node.x} y={node.y + r + 32} textAnchor="middle" fontSize="10" fill="#8b949e" fontFamily="var(--font-mono)">{node.sublabel}</text>
+                    <text x={node.x} y={node.y + r + 18} textAnchor="middle" fontSize="12" fontWeight="600" fill="#0f172a">{node.label}</text>
+                    <text x={node.x} y={node.y + r + 32} textAnchor="middle" fontSize="10" fill="#64748b" fontFamily="var(--font-mono)">{node.sublabel}</text>
                 </>
             )}
         </g>
@@ -645,7 +643,7 @@ function LegendDot({ color, label }: { color: string; label: string }) {
     return (
         <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
-            <span className="text-[10px] text-[#8b949e]">{label}</span>
+            <span className="text-xs text-[#64748b]">{label}</span>
         </div>
     );
 }
@@ -654,7 +652,7 @@ function LegendLine({ color, label, dashed }: { color: string; label: string; da
     return (
         <div className="flex items-center gap-2">
             <svg width="22" height="3"><line x1="0" y1="1.5" x2="22" y2="1.5" stroke={color} strokeWidth="2" strokeLinecap="round" strokeDasharray={dashed ? "3 2" : undefined} style={{ filter: !dashed ? `drop-shadow(0 0 2px ${color})` : undefined }} /></svg>
-            <span className="text-[10px] text-[#8b949e]">{label}</span>
+            <span className="text-xs text-[#64748b]">{label}</span>
         </div>
     );
 }
@@ -666,10 +664,10 @@ function CtrlButton({ children, onClick, disabled, active, title }: { children: 
             disabled={disabled}
             title={title}
             className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors text-[14px] font-light backdrop-blur-sm ${disabled
-                ? "bg-[#0d1117]/40 border-[#21262d] text-[#484f58] cursor-not-allowed"
+                ? "bg-[#f8fafc]/40 border-[#e2e8f0] text-[#94a3b8] cursor-not-allowed"
                 : active
-                    ? "bg-[#1f6feb]/20 border-[#1f6feb]/50 text-[#58a6ff]"
-                    : "bg-[#0d1117]/85 border-[#30363d] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58]"
+                    ? "bg-[#2861d5]/20 border-[#2861d5]/50 text-[#2861d5]"
+                    : "bg-[#f8fafc]/85 border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8]"
                 }`}
         >{children}</button>
     );
@@ -677,7 +675,7 @@ function CtrlButton({ children, onClick, disabled, active, title }: { children: 
 
 function MenuItem({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
     return (
-        <button onClick={onClick} className="w-full text-left px-3 py-1.5 text-[11.5px] text-[#e6edf3] hover:bg-[#21262d] transition-colors">
+        <button onClick={onClick} className="w-full text-left px-3 py-1.5 text-xs text-[#0f172a] hover:bg-[#e2e8f0] transition-colors">
             {children}
         </button>
     );
@@ -691,35 +689,13 @@ function formatNetBytes(bytes: number): string {
     return `${Math.round(bytes)} bps`;
 }
 
-function Telemetry({ label, value, sparkColor, sparkPoints, valueColor }: { label: string; value: string; sparkColor: string; sparkPoints: string; valueColor?: string }) {
+function Telemetry({ label, value, valueColor }: { label: string; value: string; valueColor?: string }) {
     return (
-        <div className="flex items-center gap-2 text-[11px] font-mono">
-            <span className="text-[#8b949e]">{label}</span>
-            <span className="font-semibold" style={{ color: valueColor || "#e6edf3" }}>{value}</span>
-            <svg width="48" height="14" viewBox="0 0 48 12">
-                <polyline points={sparkPoints} fill="none" stroke={sparkColor} strokeWidth="1.2" strokeLinecap="round" />
-            </svg>
+        <div className="flex flex-col gap-0.5 text-xs">
+            <span className="text-[#64748b]">{label}</span>
+            <span className="font-semibold" style={{ color: valueColor || "#0f172a" }}>{value}</span>
+
         </div>
     );
 }
 
-function Starfield() {
-    const stars = Array.from({ length: 80 }, (_, i) => {
-        const s1 = (i * 9301 + 49297) % 233280 / 233280;
-        const s2 = (i * 1103 + 12345) % 65536 / 65536;
-        const s3 = (i * 8121 + 28411) % 134456 / 134456;
-        return { x: s1 * 100, y: s2 * 100, size: s3 * 1.2 + 0.4, opacity: s3 * 0.5 + 0.2, delay: s1 * 3 };
-    });
-    return (
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            {stars.map((s, i) => (
-                <div key={i} className="absolute rounded-full" style={{
-                    left: `${s.x}%`, top: `${s.y}%`, width: `${s.size}px`, height: `${s.size}px`,
-                    backgroundColor: i % 5 === 0 ? "#c4b5fd" : i % 7 === 0 ? "#a5b4fc" : "#cbd5e1",
-                    opacity: s.opacity, boxShadow: i % 9 === 0 ? `0 0 3px currentColor` : undefined,
-                    animation: `wi-pulse ${2.5 + s.delay}s ease-in-out infinite`, animationDelay: `${s.delay}s`,
-                }} />
-            ))}
-        </div>
-    );
-}

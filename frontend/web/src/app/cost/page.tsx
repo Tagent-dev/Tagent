@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { CostStatsRow } from "@/components/cost/CostStatsRow";
 import { CostBreakdown } from "@/components/cost/CostBreakdown";
@@ -25,44 +26,50 @@ export default function CostPage() {
     const [activeProvider, setActiveProvider] = useState("aws");
 
     return (
-        <div className="flex-1 overflow-y-auto wi-scrollbar bg-[#0d1117]">
+        <main className="wi-scrollbar flex-1 overflow-y-auto bg-background text-slate-900">
             <style jsx global>{`
-                .wi-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-                .wi-scrollbar::-webkit-scrollbar-track { background: #161b22; }
-                .wi-scrollbar::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
-                @keyframes wi-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+                .wi-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+                .wi-scrollbar::-webkit-scrollbar-track { background: #f8fafc; }
+                .wi-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border: 2px solid #f8fafc; border-radius: 999px; }
+                .wi-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+                @keyframes wi-pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
             `}</style>
 
-            <div className="px-4 pt-4 pb-6 space-y-3">
-                {/* Cost page sub-header: Time Range + Cloud Providers */}
-                <div className="flex items-center justify-end gap-3">
-                    {/* Time Range */}
-                    <div className="relative">
+            <div className="workspace-page">
+                <div><h2 className="page-heading">Cost &amp; capacity</h2><p className="mt-1.5 text-sm text-slate-500">Track infrastructure spend and resource efficiency.</p></div>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
+                    <div className="relative w-full sm:w-auto">
                         <button
+                            type="button"
+                            aria-haspopup="listbox"
+                            aria-expanded={timeOpen}
                             onClick={() => setTimeOpen(o => !o)}
-                            className="flex items-center gap-2 h-9 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] hover:border-[#484f58] transition-colors"
+                            className="flex h-11 w-full items-center gap-2 rounded-xl border border-border bg-white px-3 text-left shadow-card transition-colors hover:border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 sm:w-auto"
                         >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8b949e" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-slate-500">
                                 <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
                                 <line x1="16" y1="2" x2="16" y2="6" />
                                 <line x1="8" y1="2" x2="8" y2="6" />
                                 <line x1="3" y1="10" x2="21" y2="10" />
                             </svg>
-                            <div className="text-left">
-                                <p className="text-[9px] text-[#8b949e] leading-none">Time Range</p>
-                                <p className="text-[12px] text-[#e6edf3] font-semibold leading-tight">{timeRange}</p>
-                            </div>
-                            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" className={`transition-transform ${timeOpen ? "rotate-180" : ""}`}>
-                                <path d="M2 4L6 8L10 4" stroke="#8b949e" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                            <span className="min-w-0 flex-1 sm:flex-none">
+                                <span className="block text-xs font-medium leading-none text-slate-500">Time Range</span>
+                                <span className="mt-1 block truncate text-xs font-semibold leading-none text-slate-900">{timeRange}</span>
+                            </span>
+                            <svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" className={`shrink-0 text-slate-500 transition-transform ${timeOpen ? "rotate-180" : ""}`}>
+                                <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                             </svg>
                         </button>
                         {timeOpen && (
-                            <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                            <div role="listbox" aria-label="Time range" className="absolute right-0 top-full z-30 mt-1.5 w-full min-w-48 overflow-hidden rounded-xl border border-border bg-white p-1.5 shadow-lg sm:w-48">
                                 {TIME_RANGES.map(t => (
                                     <button
+                                        type="button"
+                                        role="option"
+                                        aria-selected={timeRange === t}
                                         key={t}
                                         onClick={() => { setTimeRange(t); setTimeOpen(false); }}
-                                        className={`w-full text-left px-3 py-1.5 text-[11.5px] hover:bg-[#21262d] transition-colors ${timeRange === t ? "text-[#58a6ff]" : "text-[#e6edf3]"}`}
+                                        className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${timeRange === t ? "bg-indigo-50 text-indigo-700" : "text-slate-700 hover:bg-slate-50"}`}
                                     >
                                         {t}
                                     </button>
@@ -71,19 +78,20 @@ export default function CostPage() {
                         )}
                     </div>
 
-                    {/* Cloud Provider Icons */}
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0" role="group" aria-label="Cloud provider">
                         {PROVIDERS.map(p => (
                             <button
+                                type="button"
+                                aria-pressed={activeProvider === p.id}
                                 key={p.id}
                                 onClick={() => setActiveProvider(p.id)}
-                                className={`w-10 h-10 rounded-lg bg-[#0d1117] flex items-center justify-center transition-colors ${activeProvider === p.id
-                                    ? "border-2 border-[#f0883e]/70 shadow-[0_0_8px_rgba(240,136,62,0.3)]"
-                                    : "border border-[#30363d] hover:border-[#484f58]"
+                                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-card transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${activeProvider === p.id
+                                    ? "border border-indigo-300 ring-1 ring-indigo-100"
+                                    : "border border-border hover:border-slate-300"
                                     }`}
                                 title={p.label}
                             >
-                                <img src={p.img} alt={p.label} width={22} height={22} className="object-contain" />
+                                <Image src={p.img} alt={p.label} width={23} height={23} className="object-contain" />
                             </button>
                         ))}
                     </div>
@@ -91,27 +99,24 @@ export default function CostPage() {
 
                 <CostStatsRow />
 
-                {/* Row 2: Cost Breakdown + AI Cost Insights + Cost Anomaly Detection */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
                     <CostBreakdown />
                     <AICostInsights />
                     <CostAnomalyDetection />
                 </div>
 
-                {/* Row 3: Heatmap + Resource Efficiency + Cost Forecasting */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
                     <KubernetesCostHeatmap />
                     <ResourceEfficiencyCenter />
                     <CostForecastingEngine />
                 </div>
 
-                {/* Row 4: Optimization Recommendations + Cost vs Reliability + Executive Summary */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
                     <OptimizationRecommendations />
                     <CostReliabilityAnalysis />
                     <ExecutiveSummary />
                 </div>
             </div>
-        </div>
+        </main>
     );
 }

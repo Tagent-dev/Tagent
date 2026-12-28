@@ -30,6 +30,21 @@ func NewClient() (*kubernetes.Clientset, error) {
 	return kubernetes.NewForConfig(config)
 }
 
+// RestConfig returns the in-cluster config, or ~/.kube/config for local dev.
+// Used for clients that need the raw config (dynamic client for CRDs).
+func RestConfig() (*rest.Config, error) {
+	config, err := rest.InClusterConfig()
+	if err == nil {
+		return config, nil
+	}
+	kubeconfig := os.Getenv("KUBECONFIG")
+	if kubeconfig == "" {
+		home, _ := os.UserHomeDir()
+		kubeconfig = filepath.Join(home, ".kube", "config")
+	}
+	return clientcmd.BuildConfigFromFlags("", kubeconfig)
+}
+
 // NewMetricsClient creates a metrics client for CPU/memory data.
 func NewMetricsClient() (*metricsv.Clientset, error) {
 	config, err := rest.InClusterConfig()

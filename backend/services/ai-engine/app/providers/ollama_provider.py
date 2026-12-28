@@ -1,10 +1,12 @@
 """Ollama provider — default local LLM runtime for Tagent."""
 
-import os
 import json
-from typing import AsyncIterator
+import os
+from collections.abc import AsyncIterator
+
 import httpx
 
+from app import model_runtime
 from app.providers.base import LLMProvider
 
 
@@ -16,9 +18,17 @@ class OllamaProvider(LLMProvider):
         embedding_model: str | None = None,
     ):
         self.endpoint = (endpoint or os.getenv("OLLAMA_ENDPOINT", "http://localhost:11434")).rstrip("/")
-        self.model = model or os.getenv("OLLAMA_MODEL", "llama3.1:8b")
-        self.embedding_model = embedding_model or os.getenv("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text")
+        self._model_override = model
+        self._embedding_override = embedding_model
         self._client = httpx.AsyncClient(timeout=120.0)
+
+    @property
+    def model(self) -> str:
+        return self._model_override or model_runtime.chat_model()
+
+    @property
+    def embedding_model(self) -> str:
+        return self._embedding_override or model_runtime.embedding_model()
 
     async def chat(self, prompt: str, system: str | None = None) -> str:
         payload = {

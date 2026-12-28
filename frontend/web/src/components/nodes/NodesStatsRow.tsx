@@ -29,55 +29,52 @@ export function NodesStatsRow() {
     const totalPods = summary?.total_pods || 0;
     const totalDeployments = summary?.total_deployments || 0;
 
+    const cardClass = "relative overflow-hidden rounded-xl border border-border bg-white p-4 shadow-card transition-colors hover:border-indigo-200";
+
     return (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
             {/* Total Nodes */}
-            <div className="relative rounded-[12px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors p-3.5"
-                style={{ background: "radial-gradient(circle at 80% 30%, rgba(63,185,80,0.12) 0%, transparent 55%), #161b22" }}>
-                <p className="text-[11px] text-[#8b949e] font-medium mb-1.5">Total Nodes</p>
-                <p className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">{totalNodes}</p>
-                <p className="text-[10.5px] text-[#3fb950] mt-2 font-medium">{readyNodes} Ready</p>
+            <div className={cardClass} style={{ background: "radial-gradient(circle at 88% 20%, rgba(16,185,129,0.10), transparent 48%), #ffffff" }}>
+                <p className="mb-2 text-xs font-medium text-slate-500">Total Nodes</p>
+                <p className="text-3xl font-bold leading-none tracking-tight text-slate-900">{totalNodes}</p>
+                <p className="mt-2 text-xs font-semibold text-emerald-600">{readyNodes} Ready</p>
             </div>
 
             {/* Cluster Health Score */}
-            <div className="relative rounded-[12px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors p-3.5"
-                style={{ background: "radial-gradient(circle at 80% 30%, rgba(34,211,238,0.10) 0%, transparent 55%), #161b22" }}>
-                <p className="text-[11px] text-[#8b949e] font-medium mb-1.5">Cluster Health Score</p>
+            <div className={cardClass} style={{ background: "radial-gradient(circle at 88% 20%, rgba(59,130,246,0.09), transparent 48%), #ffffff" }}>
+                <p className="mb-2 text-xs font-medium text-slate-500">Cluster Health Score</p>
                 <div className="flex items-end gap-2">
-                    <p className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">{healthScore}</p>
-                    <span className="text-[14px] text-[#6e7681] font-medium mb-1">/100</span>
+                    <p className="text-3xl font-bold leading-none tracking-tight text-slate-900">{healthScore}</p>
+                    <span className="mb-0.5 text-sm font-medium text-slate-500">/100</span>
                 </div>
-                <p className={`text-[10.5px] mt-2 font-medium ${healthScore >= 80 ? "text-[#3fb950]" : healthScore >= 50 ? "text-[#f0883e]" : "text-[#f85149]"}`}>
+                <p className={`mt-2 text-xs font-semibold ${healthScore >= 80 ? "text-emerald-600" : healthScore >= 50 ? "text-amber-600" : "text-red-600"}`}>
                     ✓ {healthScore >= 80 ? "Excellent" : healthScore >= 50 ? "Degraded" : "Critical"}
                 </p>
             </div>
 
             {/* Active Workloads */}
-            <div className="relative rounded-[12px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors p-3.5"
-                style={{ background: "radial-gradient(circle at 80% 30%, rgba(88,166,255,0.10) 0%, transparent 55%), #161b22" }}>
-                <p className="text-[11px] text-[#8b949e] font-medium mb-1.5">Active Workloads</p>
-                <p className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">{totalDeployments}</p>
-                <p className="text-[10.5px] text-[#58a6ff] mt-2 font-medium">{totalPods} pods total</p>
+            <div className={cardClass} style={{ background: "radial-gradient(circle at 88% 20%, rgba(59,130,246,0.09), transparent 48%), #ffffff" }}>
+                <p className="mb-2 text-xs font-medium text-slate-500">Active Workloads</p>
+                <p className="text-3xl font-bold leading-none tracking-tight text-slate-900">{totalDeployments}</p>
+                <p className="mt-2 text-xs font-semibold text-blue-600">{totalPods} pods total</p>
             </div>
 
             {/* Total Pods */}
-            <div className="relative rounded-[12px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors p-3.5"
-                style={{ background: "radial-gradient(circle at 80% 30%, rgba(163,113,247,0.10) 0%, transparent 55%), #161b22" }}>
-                <p className="text-[11px] text-[#8b949e] font-medium mb-1.5">Total Pods</p>
-                <p className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">{totalPods}</p>
-                <p className="text-[10.5px] text-[#a371f7] mt-2 font-medium">{summary?.running_pods || 0} running · {summary?.failed_pods || 0} failed</p>
+            <div className={cardClass} style={{ background: "radial-gradient(circle at 88% 20%, rgba(99,102,241,0.09), transparent 48%), #ffffff" }}>
+                <p className="mb-2 text-xs font-medium text-slate-500">Total Pods</p>
+                <p className="text-3xl font-bold leading-none tracking-tight text-slate-900">{totalPods}</p>
+                <p className="mt-2 text-xs font-semibold text-indigo-600">{summary?.running_pods || 0} running · {summary?.failed_pods || 0} failed</p>
             </div>
 
             {/* Infrastructure Status */}
-            <div className="relative rounded-[12px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors p-3.5"
-                style={{ background: "radial-gradient(circle at 80% 30%, rgba(240,136,62,0.08) 0%, transparent 55%), #161b22" }}>
-                <p className="text-[11px] text-[#8b949e] font-medium mb-1.5">Infrastructure Insight</p>
-                <p className="text-[12px] text-[#e6edf3] leading-relaxed">
+            <div className={`${cardClass} sm:col-span-2 lg:col-span-4 xl:col-span-1`} style={{ background: "radial-gradient(circle at 88% 20%, rgba(245,158,11,0.08), transparent 48%), #ffffff" }}>
+                <p className="mb-2 text-xs font-medium text-slate-500">Infrastructure Insight</p>
+                <p className="text-xs leading-relaxed text-slate-900">
                     {summary?.failed_pods && summary.failed_pods > 0
                         ? `${summary.failed_pods} pods failing. AI recommends investigation.`
                         : "All systems operational. No anomalies detected."}
                 </p>
-                <p className="text-[10px] text-[#8b949e] mt-2">Confidence: <span className="text-[#3fb950] font-semibold">96%</span></p>
+                <p className="mt-2 text-xs text-slate-500">Based on live pod status from the discovery service.</p>
             </div>
         </div>
     );

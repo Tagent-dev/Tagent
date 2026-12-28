@@ -2,28 +2,49 @@
 
 Answers questions about your Kubernetes cluster using:
 1. Real cluster data (fetched from Discovery/Monitoring services)
-2. Local Ollama LLM (llama3.1:8b) — no cloud APIs, no data leaves your cluster
+2. Ollama by default, with optional user-configured BYOK cloud chat providers
 """
 
-import os
 import asyncio
-from fastapi import FastAPI
+import os
+
+import httpx
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
-from app.routers import chat, analysis, rca
-from app.routers import knowledge as knowledge_router
-from app.routers import risks as risks_router
-from app.routers import predictive as predictive_router
-from app.routers import plugins as plugins_router
-from app.routers import reports as reports_router
+
+from app.routers import analysis, chat, rca
 from app.routers import briefing as briefing_router
+from app.routers import knowledge as knowledge_router
 from app.routers import models as models_router
+from app.routers import plugins as plugins_router
+from app.routers import predictive as predictive_router
+from app.routers import reports as reports_router
+from app.routers import risks as risks_router
 
 app = FastAPI(
     title="Tagent AI Engine",
     description="Local LLM-powered Kubernetes incident intelligence",
     version="0.1.0",
 )
+
+
+@app.exception_handler(httpx.HTTPError)
+async def provider_http_error(_request: Request, exc: httpx.HTTPError):
+    """An AI provider failed mid-request. Return a clean 502 that names the active
+    provider instead of a stack trace. The provider's response body is never echoed."""
+    from app import model_runtime
+
+    who = f"{model_runtime.chat_provider()} / {model_runtime.chat_model()}"
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        hint = {401: "API key rejected", 403: "no access to this model", 404: "model not found",
+                429: "rate limit or quota reached", 503: "provider overloaded, try again"}.get(code, "")
+        detail = f"AI provider {who} returned HTTP {code}" + (f" ({hint})" if hint else "")
+    else:
+        detail = f"AI provider {who} could not be reached"
+    return JSONResponse(status_code=502, content={"detail": detail})
 
 # Prometheus metrics (auto-instruments all endpoints)
 Instrumentator(
@@ -43,6 +64,7 @@ app.add_middleware(
 
 @app.get("/health")
 async def health():
+    from app import model_runtime
     from app.providers import OllamaProvider
     provider = OllamaProvider()
     ollama_ok = await provider.health()
@@ -51,12 +73,19 @@ async def health():
         "service": "tagent-ai-engine",
         "version": "0.1.0",
         "ollama": "connected" if ollama_ok else "unreachable",
-        "model": os.getenv("OLLAMA_MODEL", "llama3.1:8b"),
+        "model": model_runtime.chat_model(),
+        "provider": model_runtime.chat_provider(),
     }
 
 
 # Background task: collect telemetry snapshots every 15 seconds for predictive detection
 _collector_task = None
+
+@app.on_event("startup")
+async def load_model_settings():
+    from app import model_settings_store
+    await model_settings_store.load()
+
 
 @app.on_event("startup")
 async def start_predictive_collector():

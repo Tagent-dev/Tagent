@@ -5,54 +5,12 @@ import { getCostSummary, getAutoscaling } from "@/lib/api";
 
 // ─── AI Optimization Recommendations (3 cards in a row) ─────────────────────
 
-const RECS = [
-    {
-        icon: "reduce",
-        iconColor: "#3fb950",
-        title: "Reduce API Gateway",
-        sub: "min replicas",
-        value: "$480",
-        valueLabel: "/month",
-        valueSub: "Potential Savings",
-        confidence: 95,
-        risk: "Low",
-        riskColor: "#3fb950",
-        action: "Optimize",
-        actionColor: "#3fb950",
-    },
-    {
-        icon: "increase",
-        iconColor: "#58a6ff",
-        title: "Increase AI Engine",
-        sub: "max replicas",
-        value: "18%",
-        valueLabel: "",
-        valueSub: "Latency Reduction",
-        confidence: 92,
-        risk: "Low",
-        riskColor: "#3fb950",
-        action: "Apply",
-        actionColor: "#58a6ff",
-    },
-    {
-        icon: "enable",
-        iconColor: "#a371f7",
-        title: "Enable predictive",
-        sub: "scaling policy",
-        value: "24%",
-        valueLabel: "",
-        valueSub: "Efficiency Improvement",
-        confidence: 97,
-        risk: "Low",
-        riskColor: "#3fb950",
-        action: "Enable",
-        actionColor: "#a371f7",
-    },
-];
+// Demo data removed: real values come from the API.
+const RECS: Array<{ icon: string; iconColor: string; title: string; sub: string; value: string; valueLabel: string; valueSub: string; confidence: number; risk: string; riskColor: string; action: string; actionColor: string }> = [];
 
 type RecCard = typeof RECS[number];
 
-const ICON_COLORS: string[] = ["#3fb950", "#58a6ff", "#a371f7", "#f0883e", "#22d3ee"];
+const ICON_COLORS: string[] = ["#059669", "#2861d5", "#7c3aed", "#d97706", "#22d3ee"];
 const ICONS: string[] = ["reduce", "increase", "enable"];
 const ACTIONS: string[] = ["Optimize", "Apply", "Enable"];
 
@@ -72,9 +30,9 @@ function mapCostRecsToCards(
             value: isPercent ? rec.saving : savingValue,
             valueLabel: isPercent ? "" : "/month",
             valueSub: "Potential Savings",
-            confidence: 90 + i * 2,
+            confidence: 0, // cost API returns no confidence score
             risk: "Low",
-            riskColor: "#3fb950",
+            riskColor: "#059669",
             action: ACTIONS[i % ACTIONS.length],
             actionColor: color,
         };
@@ -103,57 +61,62 @@ export function AIOptimizationRecommendations() {
     }, []);
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
             {/* Header */}
             <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3]">AI Optimization Recommendations</h3>
-                <button className="text-[10px] text-[#8b949e] px-2 py-0.5 rounded-md border border-[#30363d] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors">View all</button>
+                <h3 className="text-sm font-semibold text-slate-900">AI Optimization Recommendations</h3>
+                <button className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">View all</button>
             </div>
 
             {/* 3 recommendation cards in a row */}
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {recs.length === 0 && (
+                    <div className="col-span-full rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-xs text-slate-500">Recommendations will appear when cost analysis data is available.</div>
+                )}
                 {recs.map((r, i) => (
-                    <div key={i} className="rounded-lg bg-[#0d1117] border border-[#21262d] p-3 hover:border-[#30363d] transition-colors">
+                    <div key={i} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 transition-[border-color,box-shadow] hover:border-slate-300 hover:shadow-sm">
                         {/* Icon + title */}
                         <div className="flex items-center gap-2 mb-2.5">
                             <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: `${r.iconColor}15`, border: `1.5px solid ${r.iconColor}` }}>
                                 <RecIcon icon={r.icon} color={r.iconColor} />
                             </div>
                             <div>
-                                <p className="text-[11px] font-semibold text-[#e6edf3] leading-tight">{r.title}</p>
-                                <p className="text-[10px] text-[#8b949e]">{r.sub}</p>
+                                <p className="text-xs font-semibold leading-tight text-slate-900">{r.title}</p>
+                                <p className="text-xs text-slate-500">{r.sub}</p>
                             </div>
                         </div>
 
                         {/* Value */}
                         <div className="mb-2.5">
-                            <p className="text-[20px] font-bold text-[#e6edf3] font-mono leading-none">
-                                {r.value}<span className="text-[11px] text-[#8b949e] font-normal">{r.valueLabel}</span>
+                            <p className="font-mono text-xl font-bold leading-none text-slate-900">
+                                {r.value}<span className="text-xs font-normal text-slate-500">{r.valueLabel}</span>
                             </p>
-                            <p className="text-[9.5px] text-[#8b949e] mt-0.5">{r.valueSub}</p>
+                            <p className="mt-1 text-xs text-slate-500">{r.valueSub}</p>
                         </div>
 
-                        {/* Confidence bar */}
-                        <div className="mb-2">
-                            <div className="w-full h-1 rounded-full bg-[#21262d] overflow-hidden">
-                                <div className="h-full rounded-full" style={{ width: `${r.confidence}%`, background: r.iconColor, boxShadow: `0 0 4px ${r.iconColor}` }} />
+                        {/* Confidence bar: only when the API supplies a score */}
+                        {r.confidence > 0 && (
+                            <div className="mb-2">
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                    <div className="h-full rounded-full" style={{ width: `${r.confidence}%`, background: r.iconColor }} />
+                                </div>
+                                <div className="mt-1 flex items-center justify-between text-xs">
+                                    <span className="text-slate-500">Confidence <span className="ml-0.5 font-semibold text-slate-900">{r.confidence}%</span></span>
+                                </div>
                             </div>
-                            <div className="flex items-center justify-between mt-1 text-[9px]">
-                                <span className="text-[#8b949e]">Confidence <span className="text-[#e6edf3] font-semibold ml-0.5">{r.confidence}%</span></span>
-                            </div>
-                        </div>
+                        )}
 
                         {/* Risk + Action */}
-                        <div className="flex items-center justify-between pt-2 border-t border-[#21262d]">
-                            <span className="text-[9.5px] text-[#8b949e]">Risk <span className="font-semibold ml-0.5" style={{ color: r.riskColor }}>{r.risk}</span></span>
-                            <button className="px-2.5 py-1 rounded text-[10px] font-semibold text-white" style={{ background: r.actionColor, boxShadow: `0 0 6px ${r.actionColor}40` }}>
+                        <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+                            <span className="text-xs text-slate-500">Risk <span className="ml-0.5 font-semibold" style={{ color: r.riskColor }}>{r.risk}</span></span>
+                            <button className="rounded-md px-2.5 py-1 text-xs font-semibold text-white shadow-sm transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2" style={{ background: r.actionColor }}>
                                 {r.action}
                             </button>
                         </div>
                     </div>
                 ))}
             </div>
-        </div>
+        </section>
     );
 }
 

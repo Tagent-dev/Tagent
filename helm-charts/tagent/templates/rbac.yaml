@@ -21,8 +21,111 @@ metadata:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
+  name: {{ .Release.Name }}-ai-engine
+  namespace: {{ .Release.Namespace }}
+  {{- $awsRole := and .Values.cloud .Values.cloud.aws .Values.cloud.aws.principalArn }}
+  {{- $azureId := and .Values.cloud .Values.cloud.azure .Values.cloud.azure.clientId }}
+  {{- if or $awsRole $azureId }}
+  annotations:
+    {{- with $awsRole }}
+    # Same IAM role as the cloud service, so Bedrock roles created by the connector
+    # (which trust this principal) can be assumed. No static keys.
+    eks.amazonaws.com/role-arn: {{ . | quote }}
+    {{- end }}
+    {{- with $azureId }}
+    # AKS workload identity: Entra tokens for Azure OpenAI. No keys.
+    azure.workload.identity/client-id: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
   name: {{ .Release.Name }}-remediation
   namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-notification
+  namespace: {{ .Release.Namespace }}
+---
+# AI Engine persists the selected model and manages only release-scoped BYOK Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-ai-models
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: ["{{ .Release.Name }}-model-settings"]
+  verbs: ["get", "update", "patch"]
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames:
+  {{- range list "openai" "anthropic" "google" "xai" "mistral" "deepseek" "cohere" "ai21" "groq" "together" }}
+  - "{{ $.Release.Name }}-llm-{{ . }}"
+  {{- end }}
+  verbs: ["get", "update", "patch", "delete"]
+# create can't be limited by name in Kubernetes RBAC (the object doesn't exist yet).
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["create"]
+# Read connected cloud accounts: AWS (role ARN + External ID) for Bedrock and
+# Azure (endpoint + deployment name, no key) for Azure OpenAI. RBAC can't filter
+# by label, so get/list cover the namespace; the code only uses Secrets labelled
+# tagent.ai/component=cloud-account.
+# delete is needed to disconnect an Azure resource. RBAC can't scope it to a name
+# prefix, so the code reads the Secret first and refuses unless it carries the
+# Tagent Azure labels.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-ai-models
+  namespace: {{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: {{ .Release.Name }}-ai-engine
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ .Release.Name }}-ai-models
+  apiGroup: rbac.authorization.k8s.io
+---
+# Notification manages only Tagent integration credential Secrets in the release namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-notification-integrations
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: []
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: ["{{ .Release.Name }}-notification-workflow"]
+  verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-notification-integrations
+  namespace: {{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: {{ .Release.Name }}-notification
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ .Release.Name }}-notification-integrations
+  apiGroup: rbac.authorization.k8s.io
 ---
 # Discovery needs read access to all resources
 apiVersion: rbac.authorization.k8s.io/v1
@@ -48,6 +151,40 @@ rules:
 - apiGroups: ["batch"]
   resources: ["jobs", "cronjobs"]
   verbs: ["get", "list", "watch"]
+# Cluster, config and storage pages (read-only). Secrets are intentionally absent.
+- apiGroups: [""]
+  resources: ["resourcequotas", "limitranges", "serviceaccounts", "persistentvolumes", "persistentvolumeclaims"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["validatingwebhookconfigurations", "mutatingwebhookconfigurations"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses", "volumeattachments", "csidrivers"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["gateway.networking.k8s.io"]
+  resources: ["gateways", "httproutes", "grpcroutes", "tcproutes"]
+  verbs: ["get", "list", "watch"]
+{{- if and .Values.rbac.secrets .Values.rbac.secrets.enabled }}
+# Secrets page and Helm releases: list only. The service asks the API server for the
+# metadata table (names, types, key counts, labels) and never reads Secret data.
+# Off by default. Enable with rbac.secrets.enabled=true.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["list"]
+{{- end }}
+# RBAC Analyzer: asks "can X do Y?". Checks access, grants none.
+- apiGroups: ["authorization.k8s.io"]
+  resources: ["subjectaccessreviews"]
+  verbs: ["create"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -103,15 +240,17 @@ rules:
 - apiGroups: ["apps"]
   resources: ["deployments"]
   verbs: ["get", "list", "patch", "update"]
+# rollback-deployment reads the Deployment's ReplicaSet history to find the previous revision.
 - apiGroups: ["apps"]
-  resources: ["deployments/rollback"]
-  verbs: ["create"]
+  resources: ["replicasets"]
+  verbs: ["get", "list"]
 - apiGroups: ["autoscaling"]
   resources: ["horizontalpodautoscalers"]
   verbs: ["get", "list", "patch"]
+# cordon-node / uncordon-node / drain-node set spec.unschedulable on the node.
 - apiGroups: [""]
   resources: ["nodes"]
-  verbs: ["get", "list", "patch"]
+  verbs: ["get", "list", "patch", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

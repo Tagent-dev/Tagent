@@ -9,16 +9,17 @@ Flow:
 6. Return structured RCA response
 """
 
+import json
+import os
+
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from app.providers import OllamaProvider
+
 from app.context import fetch_cluster_context
-import os
-import httpx
-import json
+from app.provider_router import provider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 MONITORING_URL = os.getenv("MONITORING_URL", "http://localhost:8082")
 
@@ -96,7 +97,7 @@ async def root_cause_analysis(request: RCARequest):
     if not await provider.health():
         raise HTTPException(
             status_code=503,
-            detail="Local LLM (Ollama) is not reachable. Make sure Ollama is running."
+            detail=provider.unavailable_message()
         )
 
     # Fetch incident data from monitoring

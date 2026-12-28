@@ -3,8 +3,6 @@
 import { useEffect, useState } from "react";
 import { getServices, getDeployments, type ServiceInfo, type DeploymentInfo } from "@/lib/api";
 
-// ─── Dependency Impact Map (pill-shaped glass cards + neon connections) ──────
-
 interface DepNode {
     id: string;
     label: string;
@@ -14,12 +12,12 @@ interface DepNode {
     left: string;
 }
 
-const STATUS_COLORS: Record<string, { border: string; bg: string; icon: string }> = {
-    healthy: { border: "#3fb950", bg: "rgba(63,185,80,0.08)", icon: "#3fb950" },
-    warning: { border: "#f0883e", bg: "rgba(240,136,62,0.08)", icon: "#f0883e" },
-    critical: { border: "#f85149", bg: "rgba(248,81,73,0.08)", icon: "#f85149" },
-    unknown: { border: "#6e7681", bg: "rgba(110,118,129,0.08)", icon: "#6e7681" },
-};
+const STATUS_STYLES = {
+    healthy: { border: "border-emerald-300", bg: "bg-emerald-50/90", icon: "text-emerald-600", text: "text-emerald-700", stroke: "#059669" },
+    warning: { border: "border-amber-300", bg: "bg-amber-50/90", icon: "text-amber-600", text: "text-amber-700", stroke: "#d97706" },
+    critical: { border: "border-red-300", bg: "bg-red-50/90", icon: "text-red-600", text: "text-red-700", stroke: "#dc2626" },
+    unknown: { border: "border-slate-300", bg: "bg-slate-50/90", icon: "text-slate-500", text: "text-slate-600", stroke: "#64748b" },
+} as const;
 
 function buildDepNodes(deployments: DeploymentInfo[], services: ServiceInfo[]): DepNode[] {
     const items = deployments.length > 0 ? deployments : services.map(s => ({ name: s.name, namespace: s.namespace, replicas: 1, ready: 1, available: 1, age: "" }));
@@ -41,6 +39,7 @@ function buildDepNodes(deployments: DeploymentInfo[], services: ServiceInfo[]): 
     }));
 }
 
+
 export function DependencyImpactMap() {
     const [nodes, setNodes] = useState<DepNode[]>([]);
 
@@ -59,141 +58,98 @@ export function DependencyImpactMap() {
         const interval = setInterval(load, 15000);
         return () => clearInterval(interval);
     }, []);
+
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] flex flex-col overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-[#21262d]">
-                <h3 className="text-[14px] font-semibold text-[#e6edf3]">Dependency Impact Map</h3>
-                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 6px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                    <span className="text-[10px] text-[#3fb950] font-semibold">Live</span>
+        <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-white shadow-card">
+            <div className="flex flex-wrap items-center gap-2.5 border-b border-border px-4 py-3 sm:px-5">
+                <h3 className="text-sm font-semibold text-slate-900">Dependency Impact Map</h3>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                    <span className="text-xs font-semibold text-emerald-700">Live</span>
                 </div>
             </div>
 
-            {/* Canvas */}
-            <div
-                className="relative flex-1"
-                style={{
-                    minHeight: "380px",
-                    background: `
-                        radial-gradient(ellipse 70% 60% at 50% 50%, rgba(30, 60, 120, 0.12) 0%, transparent 70%),
-                        linear-gradient(180deg, #080c18 0%, #0a1020 50%, #080c18 100%)
-                    `,
-                }}
-            >
-                {/* Background orbital curves (decorative) */}
-                <svg className="absolute inset-0 w-full h-full pointer-events-none z-[1]" preserveAspectRatio="none">
-                    <defs>
-                        <filter id="dim-glow" x="-50%" y="-50%" width="200%" height="200%">
-                            <feGaussianBlur stdDeviation="2" result="b" />
-                            <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-                        </filter>
-                    </defs>
-                    {/* Decorative ellipses */}
-                    <ellipse cx="50%" cy="50%" rx="35%" ry="40%" fill="none" stroke="#22d3ee" strokeWidth="0.8" strokeOpacity="0.12" strokeDasharray="4 6" />
-                    <ellipse cx="45%" cy="55%" rx="25%" ry="30%" fill="none" stroke="#3fb950" strokeWidth="0.6" strokeOpacity="0.1" strokeDasharray="3 5" />
-
-                    {/* Connection lines between nodes (approximate positions) */}
-                    {[
-                        { x1: "32%", y1: "18%", x2: "24%", y2: "40%" },
-                        { x1: "32%", y1: "18%", x2: "60%", y2: "66%" },
-                        { x1: "24%", y1: "40%", x2: "20%", y2: "66%" },
-                        { x1: "24%", y1: "40%", x2: "60%", y2: "66%" },
-                        { x1: "20%", y1: "66%", x2: "34%", y2: "90%" },
-                        { x1: "60%", y1: "66%", x2: "34%", y2: "90%" },
-                    ].map((line, i) => (
-                        <line key={i} x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#22d3ee" strokeWidth="1.5" strokeOpacity="0.4" filter="url(#dim-glow)" className="wi-flow-medium" />
-                    ))}
-
-                    {/* Animated dots on connections */}
-                    {[0, 1, 2, 3, 4].map(i => (
-                        <circle key={i} r="2.5" fill="#22d3ee" opacity="0.9" filter="url(#dim-glow)">
-                            <animateMotion dur={`${2 + i * 0.5}s`} repeatCount="indefinite" path={`M ${20 + i * 8},${15 + i * 15} L ${30 + i * 5},${50 + i * 10}`} />
-                        </circle>
-                    ))}
-                </svg>
-
-                {/* Node cards (positioned absolutely) */}
-                {nodes.map(node => (
-                    <div
-                        key={node.id}
-                        className="absolute z-10"
-                        style={{ top: node.top, left: node.left }}
-                    >
-                        <NodePill node={node} />
+            {nodes.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+                    <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-indigo-100 bg-indigo-50">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4275dd" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" />
+                            <line x1="7.8" y1="7.8" x2="10.8" y2="15.8" /><line x1="16.2" y1="7.8" x2="13.2" y2="15.8" />
+                        </svg>
                     </div>
-                ))}
+                    <p className="text-sm font-medium text-slate-900">No dependency data yet</p>
+                    <p className="mt-1 max-w-sm text-xs text-slate-500">Services and deployments will appear here once Tagent discovers them in your cluster.</p>
+                </div>
+            ) : (
+                <div className="relative min-h-[380px] flex-1 overflow-hidden bg-[radial-gradient(ellipse_at_center,_rgba(99,102,241,0.08),_transparent_65%),linear-gradient(180deg,_#ffffff_0%,_#f8fafc_100%)]">
+                    <div className="relative h-full min-h-[380px]">
+                        <svg className="pointer-events-none absolute inset-0 z-[1] h-full w-full" preserveAspectRatio="none" aria-hidden="true">
+                            <ellipse cx="50%" cy="50%" rx="35%" ry="40%" fill="none" stroke="#bfd5fb" strokeWidth="1" strokeDasharray="4 6" />
+                            {[
+                                { x1: "32%", y1: "18%", x2: "24%", y2: "40%" },
+                                { x1: "32%", y1: "18%", x2: "60%", y2: "66%" },
+                                { x1: "24%", y1: "40%", x2: "20%", y2: "66%" },
+                                { x1: "24%", y1: "40%", x2: "60%", y2: "66%" },
+                                { x1: "20%", y1: "66%", x2: "34%", y2: "90%" },
+                                { x1: "60%", y1: "66%", x2: "34%", y2: "90%" },
+                            ].slice(0, Math.max(0, nodes.length - 1)).map((line, i) => (
+                                <line key={i} {...line} stroke="#638fe8" strokeWidth="1.5" strokeOpacity="0.55" className="wi-flow-medium" />
+                            ))}
+                        </svg>
 
-                {/* Health legend (top-right) */}
-                <div className="absolute top-4 right-4 z-20 space-y-1.5">
-                    {[
-                        { color: "#3fb950", label: "Healthy" },
-                        { color: "#f0883e", label: "Warning" },
-                        { color: "#f85149", label: "Critical" },
-                        { color: "#6e7681", label: "Unknown" },
-                    ].map(l => (
-                        <div key={l.label} className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full" style={{ background: l.color, boxShadow: `0 0 4px ${l.color}` }} />
-                            <span className="text-[11px] text-[#8b949e]">{l.label}</span>
+                        {nodes.map(node => (
+                            <div key={node.id} className="absolute z-10" style={{ top: node.top, left: node.left }}>
+                                <NodePill node={node} />
+                            </div>
+                        ))}
+
+                        <div className="absolute right-4 top-4 z-20 rounded-lg border border-border bg-white/95 p-2.5 shadow-sm backdrop-blur-sm">
+                            {([
+                                ["bg-emerald-500", "Healthy"], ["bg-amber-500", "Warning"],
+                                ["bg-red-500", "Critical"], ["bg-slate-400", "Unknown"],
+                            ] as const).map(([color, label]) => (
+                                <div key={label} className="flex items-center gap-2 py-0.5">
+                                    <span className={`h-2 w-2 rounded-full ${color}`} />
+                                    <span className="text-xs text-slate-500">{label}</span>
+                                </div>
+                            ))}
                         </div>
-                    ))}
-                </div>
 
-                {/* Traffic Flow legend (bottom-right) */}
-                <div className="absolute bottom-4 right-4 z-20">
-                    <p className="text-[11px] text-[#e6edf3] font-semibold mb-1.5">Traffic Flow</p>
-                    <div className="flex items-center gap-2">
-                        <span className="text-[10px] text-[#8b949e]">Low</span>
-                        <div className="w-20 h-1.5 rounded-full" style={{ background: "linear-gradient(90deg, #1f6feb, #22d3ee, #f0883e, #f85149)" }} />
-                        <span className="text-[10px] text-[#8b949e]">High</span>
+                        <div className="absolute bottom-4 right-4 z-20 rounded-lg border border-border bg-white/95 p-2.5 shadow-sm backdrop-blur-sm">
+                            <p className="mb-1.5 text-xs font-semibold text-slate-900">Traffic Flow</p>
+                            <div className="flex items-center gap-2">
+                                <span className="text-xs text-slate-500">Low</span>
+                                <div className="h-1.5 w-20 rounded-full bg-gradient-to-r from-blue-500 via-indigo-500 to-red-500" />
+                                <span className="text-xs text-slate-500">High</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }
 
-// ─── Pill-shaped Node Card ───────────────────────────────────────────────────
-
 function NodePill({ node }: { node: DepNode }) {
-    const style = STATUS_COLORS[node.status];
+    const style = STATUS_STYLES[node.status];
 
     return (
-        <div
-            className="flex items-center gap-2.5 px-3 py-2 rounded-full backdrop-blur-md border transition-all hover:scale-105"
-            style={{
-                background: style.bg,
-                borderColor: style.border,
-                boxShadow: `0 0 12px ${style.border}30, inset 0 1px 0 rgba(255,255,255,0.03)`,
-            }}
-        >
-            {/* Hexagonal icon */}
-            <div className="w-8 h-8 flex items-center justify-center shrink-0">
-                <svg width="28" height="28" viewBox="0 0 32 32">
-                    <polygon
-                        points="16,2 28,9 28,23 16,30 4,23 4,9"
-                        fill={`${style.border}20`}
-                        stroke={style.border}
-                        strokeWidth="1.5"
-                        strokeOpacity="0.8"
-                    />
-                    {/* Inner cube icon */}
-                    <g transform="translate(16, 16)" style={{ filter: `drop-shadow(0 0 3px ${style.icon})` }}>
-                        <path d="M0,-6 L6,-3 L0,0 L-6,-3 Z" fill={style.icon} fillOpacity="0.5" stroke={style.icon} strokeWidth="0.6" strokeLinejoin="round" />
-                        <path d="M-6,-3 L0,0 L0,6 L-6,3 Z" fill={style.icon} fillOpacity="0.2" stroke={style.icon} strokeWidth="0.6" strokeLinejoin="round" />
-                        <path d="M6,-3 L0,0 L0,6 L6,3 Z" fill={style.icon} fillOpacity="0.35" stroke={style.icon} strokeWidth="0.6" strokeLinejoin="round" />
+        <div className={`flex items-center gap-2.5 rounded-full border px-3 py-2 shadow-sm backdrop-blur-md transition-transform hover:scale-[1.02] ${style.border} ${style.bg}`}>
+            <div className={`flex h-8 w-8 shrink-0 items-center justify-center ${style.icon}`}>
+                <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+                    <polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="white" stroke="currentColor" strokeWidth="1.5" />
+                    <g transform="translate(16, 16)">
+                        <path d="M0,-6 L6,-3 L0,0 L-6,-3 Z" fill="currentColor" fillOpacity="0.45" stroke="currentColor" strokeWidth="0.6" strokeLinejoin="round" />
+                        <path d="M-6,-3 L0,0 L0,6 L-6,3 Z" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="0.6" strokeLinejoin="round" />
+                        <path d="M6,-3 L0,0 L0,6 L6,3 Z" fill="currentColor" fillOpacity="0.3" stroke="currentColor" strokeWidth="0.6" strokeLinejoin="round" />
                     </g>
                 </svg>
             </div>
-
-            {/* Text */}
-            <div>
-                <p className="text-[12px] font-semibold text-[#e6edf3] leading-tight">{node.label}</p>
-                <p className="text-[10px] font-mono" style={{ color: style.border }}>{node.version}</p>
+            <div className="min-w-0">
+                <p className="max-w-32 truncate text-xs font-semibold leading-tight text-slate-900">{node.label}</p>
+                <p className={`text-xs font-mono ${style.text}`}>{node.version}</p>
             </div>
-
-            {/* Arrow indicator */}
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={style.border} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="ml-1 shrink-0 opacity-60">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={style.stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="ml-1 shrink-0 opacity-70" aria-hidden="true">
                 <line x1="5" y1="12" x2="19" y2="12" />
                 <polyline points="12 5 19 12 12 19" />
             </svg>

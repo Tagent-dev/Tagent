@@ -38,7 +38,7 @@ const TRAFFIC_STYLE: Record<string, { color: string; width: number; class: strin
     idle: { color: "#475569", width: 1, class: "" },
 };
 
-const EDGE_COLORS = ["#ec4899", "#f43f5e", "#fb923c", "#22d3ee", "#06b6d4", "#a371f7"];
+const EDGE_COLORS = ["#ec4899", "#f43f5e", "#fb923c", "#22d3ee", "#06b6d4", "#7c3aed"];
 
 function buildWorkloadTopology(deployments: DeploymentInfo[], pods: PodInfo[]): { nodes: TopoNode[]; edges: TopoEdge[] } {
     if (deployments.length === 0 && pods.length === 0) return { nodes: [], edges: [] };
@@ -48,12 +48,12 @@ function buildWorkloadTopology(deployments: DeploymentInfo[], pods: PodInfo[]): 
             id: d.name,
             label: d.name,
             sublabel: `${d.ready}/${d.replicas} pods`,
-            color: d.ready === d.replicas ? "#3fb950" : d.ready === 0 ? "#f85149" : "#f0883e",
+            color: d.ready === d.replicas ? "#059669" : d.ready === 0 ? "#dc2626" : "#d97706",
             isData: d.name.includes("postgres") || d.name.includes("redis") || d.name.includes("kafka") || d.name.includes("mongo") || d.name.includes("mysql") || d.name.includes("s3") || d.name.includes("minio"),
         }))
         : Array.from(new Set(pods.map(p => p.namespace + "/" + p.name.replace(/-[a-z0-9]+-[a-z0-9]+$/, "")))).slice(0, 12).map(key => {
             const name = key.split("/")[1] || key;
-            return { id: name, label: name, sublabel: "—", color: "#8b949e", isData: false };
+            return { id: name, label: name, sublabel: "—", color: "#64748b", isData: false };
         });
 
     const services = items.filter(i => !i.isData);
@@ -231,19 +231,19 @@ export function WorkloadTopologyPanel() {
 
     return (
         <>
-            {fullscreen && <div className="fixed inset-0 z-40 bg-[#0d1117]/95 backdrop-blur-sm" onClick={() => setFullscreen(false)} />}
+            {fullscreen && <div className="fixed inset-0 z-40 bg-[#f8fafc]/95 backdrop-blur-sm" onClick={() => setFullscreen(false)} />}
             <div
                 ref={containerRef}
-                className={`rounded-[10px] border border-[#21262d] bg-[#161b22] p-3.5 ${fullscreen ? "fixed inset-4 z-50 flex flex-col" : ""
+                className={`rounded-[10px] border border-[#e2e8f0] bg-[#ffffff] p-3.5 ${fullscreen ? "fixed inset-4 z-50 flex flex-col" : ""
                     }`}
             >
                 {/* Header */}
                 <div className="flex items-center justify-between mb-3 shrink-0">
                     <div className="flex items-center gap-2.5">
-                        <h3 className="text-[14px] font-semibold text-[#e6edf3]">Workload Topology</h3>
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950] wi-live-dot" style={{ boxShadow: "0 0 6px #3fb950" }} />
-                            <span className="text-[10px] text-[#3fb950] font-semibold">Live</span>
+                        <h3 className="text-[14px] font-semibold text-[#0f172a]">Workload Topology</h3>
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#059669]/10 border border-[#059669]/30">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#059669] wi-live-dot" style={{ boxShadow: "0 0 6px #059669" }} />
+                            <span className="text-xs text-[#059669] font-semibold">Live</span>
                         </div>
                         <Dropdown
                             label="Auto-layout"
@@ -260,7 +260,7 @@ export function WorkloadTopologyPanel() {
                     <div className="relative" data-topo-menu>
                         <button
                             onClick={() => setMenuOpen(o => !o)}
-                            className="w-7 h-7 rounded-md bg-[#21262d] border border-[#30363d] flex items-center justify-center text-[#8b949e] hover:text-[#e6edf3] transition-colors"
+                            className="w-7 h-7 rounded-md bg-[#e2e8f0] border border-[#cbd5e1] flex items-center justify-center text-[#64748b] hover:text-[#0f172a] transition-colors"
                         >
                             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
                                 <circle cx="3" cy="8" r="1.5" />
@@ -269,7 +269,7 @@ export function WorkloadTopologyPanel() {
                             </svg>
                         </button>
                         {menuOpen && (
-                            <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                            <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#ffffff] border border-[#cbd5e1] shadow-elevated py-1">
                                 <MenuItem onClick={() => { reset(); setMenuOpen(false); }}>Reset view</MenuItem>
                                 <MenuItem onClick={() => { setFullscreen(f => !f); setMenuOpen(false); }}>
                                     {fullscreen ? "Exit fullscreen" : "Fullscreen"}
@@ -277,7 +277,7 @@ export function WorkloadTopologyPanel() {
                                 <MenuItem onClick={() => { setLocked(l => !l); setMenuOpen(false); }}>
                                     {locked ? "Unlock view" : "Lock view"}
                                 </MenuItem>
-                                <div className="border-t border-[#21262d] my-1" />
+                                <div className="border-t border-[#e2e8f0] my-1" />
                                 <MenuItem onClick={() => setMenuOpen(false)}>Export as PNG</MenuItem>
                                 <MenuItem onClick={() => setMenuOpen(false)}>Refresh data</MenuItem>
                             </div>
@@ -294,7 +294,7 @@ export function WorkloadTopologyPanel() {
                             radial-gradient(ellipse 60% 50% at 30% 40%, rgba(124, 58, 237, 0.18) 0%, transparent 60%),
                             radial-gradient(ellipse 50% 40% at 75% 60%, rgba(59, 130, 246, 0.12) 0%, transparent 55%),
                             radial-gradient(ellipse 40% 30% at 80% 20%, rgba(236, 72, 153, 0.08) 0%, transparent 50%),
-                            linear-gradient(135deg, #0b0f1a 0%, #0d1124 50%, #0a0e1f 100%)
+                            linear-gradient(135deg, #f8fafc 0%, #ffffff 50%, #f8fafc 100%)
                         `,
                     }}
                     onWheel={handleWheel}
@@ -306,8 +306,8 @@ export function WorkloadTopologyPanel() {
                     <Starfield />
 
                     {/* Legend */}
-                    <div className="absolute top-3 left-3 z-20 px-3 py-2.5 rounded-md bg-[#0d1117]/80 border border-[#21262d] backdrop-blur-sm">
-                        <p className="text-[11px] text-[#e6edf3] font-semibold mb-1.5">Traffic Flow</p>
+                    <div className="absolute top-3 left-3 z-20 px-3 py-2.5 rounded-md bg-[#f8fafc]/80 border border-[#e2e8f0] backdrop-blur-sm">
+                        <p className="text-xs text-[#0f172a] font-semibold mb-1.5">Traffic Flow</p>
                         <div className="space-y-1">
                             <LegendLine color="#ec4899" label="High ( >1k RPS )" />
                             <LegendLine color="#fb923c" label="Medium (100-1k)" />
@@ -318,7 +318,7 @@ export function WorkloadTopologyPanel() {
 
                     {/* View by */}
                     <div className="absolute bottom-3 left-3 z-20 flex items-center gap-1">
-                        <span className="text-[10px] text-[#6e7681] mr-1.5 font-medium">View by</span>
+                        <span className="text-xs text-[#94a3b8] mr-1.5 font-medium">View by</span>
                         <ViewByButton active={viewMode === "graph"} onClick={() => setViewMode("graph")} title="Graph view">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <circle cx="12" cy="5" r="2" />
@@ -385,7 +385,7 @@ export function WorkloadTopologyPanel() {
                     {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
                         <button
                             onClick={reset}
-                            className="absolute top-3 right-14 z-20 px-2 py-1 rounded-md bg-[#0d1117]/85 border border-[#30363d] text-[10px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors backdrop-blur-sm font-mono"
+                            className="absolute top-3 right-14 z-20 px-2 py-1 rounded-md bg-[#f8fafc]/85 border border-[#cbd5e1] text-xs text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8] transition-colors backdrop-blur-sm font-mono"
                         >
                             {Math.round(zoom * 100)}% · Reset
                         </button>
@@ -398,8 +398,8 @@ export function WorkloadTopologyPanel() {
                                 { name: "pink", color: "#ec4899" }, { name: "rose", color: "#f43f5e" },
                                 { name: "orange", color: "#fb923c" }, { name: "amber", color: "#f59e0b" },
                                 { name: "cyan", color: "#22d3ee" }, { name: "teal", color: "#06b6d4" },
-                                { name: "green", color: "#3fb950" }, { name: "red", color: "#f85149" },
-                                { name: "purple", color: "#a371f7" }, { name: "blue", color: "#58a6ff" },
+                                { name: "green", color: "#059669" }, { name: "red", color: "#dc2626" },
+                                { name: "purple", color: "#7c3aed" }, { name: "blue", color: "#2861d5" },
                             ].map(({ name }) => (
                                 <filter key={name} id={`neon-${name}`} x="-50%" y="-50%" width="200%" height="200%">
                                     <feGaussianBlur stdDeviation="2.5" result="b" />
@@ -407,9 +407,9 @@ export function WorkloadTopologyPanel() {
                                 </filter>
                             ))}
                             {[
-                                { name: "node-purple", color: "#a371f7" }, { name: "node-green", color: "#3fb950" },
-                                { name: "node-orange", color: "#f0883e" }, { name: "node-red", color: "#f85149" },
-                                { name: "node-blue", color: "#58a6ff" },
+                                { name: "node-purple", color: "#7c3aed" }, { name: "node-green", color: "#059669" },
+                                { name: "node-orange", color: "#d97706" }, { name: "node-red", color: "#dc2626" },
+                                { name: "node-blue", color: "#2861d5" },
                             ].map(({ name, color }) => (
                                 <filter key={name} id={name} x="-100%" y="-100%" width="300%" height="300%">
                                     <feGaussianBlur stdDeviation="4" result="blur" />
@@ -505,21 +505,21 @@ function NodeHexagon({ node, highlighted }: { node: TopoNode & { x: number; y: n
         return `${node.x + (r - 5) * Math.cos(angle)},${node.y + (r - 5) * Math.sin(angle)}`;
     }).join(" ");
 
-    const filterName = node.color === "#a371f7" ? "node-purple"
-        : node.color === "#3fb950" ? "node-green"
-            : node.color === "#f0883e" ? "node-orange"
-                : node.color === "#f85149" ? "node-red" : "node-blue";
+    const filterName = node.color === "#7c3aed" ? "node-purple"
+        : node.color === "#059669" ? "node-green"
+            : node.color === "#d97706" ? "node-orange"
+                : node.color === "#dc2626" ? "node-red" : "node-blue";
 
     return (
         <g style={{ transform: highlighted ? "scale(1.1)" : "scale(1)", transformOrigin: `${node.x}px ${node.y}px`, transition: "transform 0.2s ease" }}>
             <polygon points={hexPoints} fill={node.color} fillOpacity="0.08" stroke={node.color} strokeWidth="0.5" strokeOpacity="0.3" filter={`url(#${filterName})`} transform="scale(1.3)" style={{ transformOrigin: `${node.x}px ${node.y}px` }} />
-            <polygon points={hexPoints} fill="#0a0e15" stroke={node.color} strokeWidth={highlighted ? 2.2 : 1.8} strokeOpacity="0.95" filter={`url(#${filterName})`} />
+            <polygon points={hexPoints} fill="#ffffff" stroke={node.color} strokeWidth={highlighted ? 2.2 : 1.8} strokeOpacity="0.95" filter={`url(#${filterName})`} />
             <polygon points={innerHexPoints} fill="none" stroke={node.color} strokeWidth="0.5" strokeOpacity="0.35" />
             <g transform={`translate(${node.x}, ${node.y})`}>
                 <CubeGlow color={node.color} />
             </g>
-            <text x={node.x} y={node.y + r + 16} textAnchor="middle" fontSize="12" fontWeight="600" fill="#e6edf3" fontFamily="var(--font-sans)">{node.label}</text>
-            <text x={node.x} y={node.y + r + 30} textAnchor="middle" fontSize="10" fill="#8b949e" fontFamily="var(--font-mono)">{node.sublabel}</text>
+            <text x={node.x} y={node.y + r + 16} textAnchor="middle" fontSize="12" fontWeight="600" fill="#0f172a" fontFamily="var(--font-sans)">{node.label}</text>
+            <text x={node.x} y={node.y + r + 30} textAnchor="middle" fontSize="10" fill="#64748b" fontFamily="var(--font-mono)">{node.sublabel}</text>
         </g>
     );
 }
@@ -542,7 +542,7 @@ function LegendLine({ color, label, dashed }: { color: string; label: string; da
             <svg width="22" height="3">
                 <line x1="0" y1="1.5" x2="22" y2="1.5" stroke={color} strokeWidth="2" strokeLinecap="round" strokeDasharray={dashed ? "4 3" : undefined} style={{ filter: !dashed ? `drop-shadow(0 0 2px ${color})` : undefined }} />
             </svg>
-            <span className="text-[10px] text-[#8b949e]">{label}</span>
+            <span className="text-xs text-[#64748b]">{label}</span>
         </div>
     );
 }
@@ -553,8 +553,8 @@ function ViewByButton({ children, active, onClick, title }: { children: React.Re
             onClick={onClick}
             title={title}
             className={`w-6 h-6 rounded-md flex items-center justify-center transition-colors ${active
-                ? "bg-[#1f6feb]/20 border border-[#1f6feb]/50 text-[#58a6ff]"
-                : "bg-[#0d1117]/80 border border-[#30363d] text-[#6e7681] hover:text-[#e6edf3] hover:border-[#484f58]"
+                ? "bg-[#2861d5]/20 border border-[#2861d5]/50 text-[#2861d5]"
+                : "bg-[#f8fafc]/80 border border-[#cbd5e1] text-[#94a3b8] hover:text-[#0f172a] hover:border-[#94a3b8]"
                 }`}
         >{children}</button>
     );
@@ -567,10 +567,10 @@ function ControlButton({ children, onClick, disabled, active, title }: { childre
             disabled={disabled}
             title={title}
             className={`w-7 h-7 rounded-md border flex items-center justify-center transition-colors text-[14px] font-light backdrop-blur-sm ${disabled
-                ? "bg-[#0d1117]/40 border-[#21262d] text-[#484f58] cursor-not-allowed"
+                ? "bg-[#f8fafc]/40 border-[#e2e8f0] text-[#94a3b8] cursor-not-allowed"
                 : active
-                    ? "bg-[#1f6feb]/20 border-[#1f6feb]/50 text-[#58a6ff]"
-                    : "bg-[#0d1117]/85 border-[#30363d] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58]"
+                    ? "bg-[#2861d5]/20 border-[#2861d5]/50 text-[#2861d5]"
+                    : "bg-[#f8fafc]/85 border-[#cbd5e1] text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8]"
                 }`}
         >{children}</button>
     );
@@ -578,7 +578,7 @@ function ControlButton({ children, onClick, disabled, active, title }: { childre
 
 function MenuItem({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
     return (
-        <button onClick={onClick} className="w-full text-left px-3 py-1.5 text-[11.5px] text-[#e6edf3] hover:bg-[#21262d] transition-colors">
+        <button onClick={onClick} className="w-full text-left px-3 py-1.5 text-xs text-[#0f172a] hover:bg-[#e2e8f0] transition-colors">
             {children}
         </button>
     );
@@ -596,7 +596,7 @@ function Starfield() {
             {stars.map((s, i) => (
                 <div key={i} className="absolute rounded-full" style={{
                     left: `${s.x}%`, top: `${s.y}%`, width: `${s.size}px`, height: `${s.size}px`,
-                    backgroundColor: i % 5 === 0 ? "#c4b5fd" : i % 7 === 0 ? "#a5b4fc" : "#cbd5e1",
+                    backgroundColor: i % 5 === 0 ? "#c4b5fd" : i % 7 === 0 ? "#8eb5f3" : "#cbd5e1",
                     opacity: s.opacity, boxShadow: i % 9 === 0 ? `0 0 3px currentColor` : undefined,
                     animation: `wi-pulse ${2.5 + s.delay}s ease-in-out infinite`, animationDelay: `${s.delay}s`,
                 }} />

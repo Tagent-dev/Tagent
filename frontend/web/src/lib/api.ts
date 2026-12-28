@@ -4,6 +4,9 @@
  * No CORS, no localhost issues, no port-forward for API Gateway needed.
  */
 
+import { clearSession, getSessionToken, type SessionAccount } from "./session";
+import { getPlatformMode } from "./platform-mode";
+
 const API_PREFIX = "/api/proxy";
 
 export class ApiError extends Error {
@@ -14,21 +17,44 @@ export class ApiError extends Error {
     }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+    const mode = getPlatformMode();
+    if (mode === "demo") {
+        const { handleDemoRequest, DemoApiError } = await import("./demo/api");
+        // Switching environments while loading must never execute an old action.
+        if (getPlatformMode() !== mode) throw new ApiError("Environment changed. Try again.", 409);
+        try { return handleDemoRequest(path, options) as T; }
+        catch (error) {
+            if (error instanceof DemoApiError) throw new ApiError(error.message, error.status);
+            throw error;
+        }
+    }
     // Convert /api/v1/resources → /api/proxy/resources
     const proxyPath = path.replace("/api/v1/", "");
     const url = `${API_PREFIX}/${proxyPath}`;
+    const token = getSessionToken();
     try {
         const res = await fetch(url, {
             ...options,
             headers: {
                 "Content-Type": "application/json",
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
                 ...(options?.headers || {}),
             },
             cache: "no-store",
         });
+        if (getPlatformMode() !== mode) throw new ApiError("Environment changed. Try again.", 409);
         if (!res.ok) {
-            throw new ApiError(`API ${path}: ${res.statusText}`, res.status);
+            let message = `API ${path}: ${res.statusText}`;
+            try {
+                const body = await res.json();
+                if (body && typeof body.error === "string") message = body.error;
+                else if (body && typeof body.detail === "string") message = body.detail;
+                else if (body && typeof body.message === "string") message = body.message;
+            } catch { /* non-JSON error body */ }
+            // Expired or revoked session: drop it so AppShell sends the user to sign in.
+            if (res.status === 401 && token) clearSession();
+            throw new ApiError(message, res.status);
         }
         return res.json() as Promise<T>;
     } catch (err) {
@@ -76,6 +102,22 @@ export interface NodeInfo {
     internal_ip: string;
     external_ip: string;
     age: string;
+    // Inventory fields (newer discovery builds; optional so older builds still render).
+    created_at?: string;
+    zone?: string;
+    region?: string;
+    instance_type?: string;
+    kubelet_version?: string;
+    os_image?: string;
+    architecture?: string;
+    container_runtime?: string;
+    unschedulable?: boolean;
+    taint_count?: number;
+    pressure?: string[];
+    cpu_allocatable?: string;
+    memory_allocatable?: string;
+    cpu_requests?: string;
+    memory_requests?: string;
 }
 
 export interface ClusterState {
@@ -127,7 +169,15 @@ export interface IncidentListResponse {
     total: number;
 }
 
+export interface ControlPlaneTelemetry {
+    api_server: { requests_per_sec: number; latency_ms: number; error_rate: number };
+    etcd: { db_mib: number; write_latency_ms: number; leader: string };
+    dns: { qps: number; latency_ms: number; error_rate: number };
+    series: { timestamp: string; requests: number; api_latency_ms: number; etcd_mib: number; etcd_latency_ms: number; dns_qps: number; dns_latency_ms: number }[];
+}
+
 export interface MetricsSummary {
+    control_plane?: ControlPlaneTelemetry;
     cluster_cpu_percent: number;
     cluster_memory_percent: number;
     pod_metrics: Array<{
@@ -151,10 +201,33 @@ export interface MetricsSummary {
 }
 
 export interface RemediationRequest {
-    action: "restart-pod" | "scale-deployment" | "rollback-deployment";
+    action: "restart-pod" | "scale-deployment" | "rollback-deployment" | "cordon-node" | "uncordon-node" | "drain-node";
+    reason?: string;
     namespace: string;
     target: string;
     dry_run: boolean;
+    incident_id?: string;
+}
+
+export type SafetyMode = "observer" | "approval-required" | "autonomous";
+export type SafetyDecision = "allowed" | "approval-required" | "blocked" | "bounded";
+export interface SafetyPolicy {
+    mode: SafetyMode;
+    kill_switch: boolean;
+    confidence_threshold: number;
+    max_actions_per_incident: number;
+    protected_namespaces: string[];
+    maintenance_window: { enabled: boolean; start: string; end: string; timezone: string };
+    auto_rollback: boolean;
+    action_rules: Record<string, SafetyDecision>;
+    updated_at?: string;
+    storage_available?: boolean;
+}
+export async function getSafetyPolicy(): Promise<SafetyPolicy> {
+    return request<SafetyPolicy>("/api/v1/remediation/policy");
+}
+export async function updateSafetyPolicy(policy: SafetyPolicy): Promise<SafetyPolicy> {
+    return request<SafetyPolicy>("/api/v1/remediation/policy", { method: "PUT", body: JSON.stringify(policy) });
 }
 
 export interface RemediationResult {
@@ -495,10 +568,12 @@ export interface ChatResponse {
     context_source: string;
 }
 
-export async function sendChat(message: string): Promise<ChatResponse> {
+export interface ChatModelChoice { provider: string; model: string; account?: string }
+
+export async function sendChat(message: string, choice?: ChatModelChoice | null): Promise<ChatResponse> {
     return request<ChatResponse>("/api/v1/ai/chat", {
         method: "POST",
-        body: JSON.stringify({ message }),
+        body: JSON.stringify(choice ? { message, provider: choice.provider, model: choice.model, account: choice.account ?? "" } : { message }),
     });
 }
 
@@ -516,16 +591,22 @@ export async function getHealth(): Promise<HealthResponse> {
 
 // ===== Integrations =====
 
+export type IntegrationStatus = "not_configured" | "configured" | "healthy" | "error";
+export type IntegrationHealth = "unknown" | "healthy" | "unhealthy";
+
 export interface IntegrationInfo {
     id: string;
     name: string;
-    status: string;
-    last_sync: string;
-    last_sync_at: string;
+    status: IntegrationStatus;
     setup_type: string;
-    health: string;
-    env_vars: string[];
+    category?: "chat" | "email" | "paging" | "phone" | "webhook" | "ticketing";
+    capabilities?: string[];
+    health: IntegrationHealth;
     configured: boolean;
+    last_test_at?: string;
+    last_delivery_at?: string;
+    last_delivery_status?: string;
+    last_error?: string;
 }
 
 export interface IntegrationsListResponse {
@@ -584,10 +665,16 @@ export interface IntegrationConfigDef {
     fields: IntegrationFieldDef[];
 }
 
+export interface IntegrationFieldState {
+    has_value: boolean;
+    value?: string;
+}
+
 export interface IntegrationConfigResponse {
     integration: IntegrationConfigDef;
-    saved: Record<string, string>;
+    fields: Record<string, IntegrationFieldState>;
     configured: boolean;
+    storage_available: boolean;
 }
 
 export async function getIntegrationConfig(id: string): Promise<IntegrationConfigResponse> {
@@ -626,9 +713,15 @@ export interface UserInfo {
     phone: string;
     role: string;
     permissions: string[];
-    token: string;
+    is_admin: boolean;
+    activated: boolean;
+    /** Self sign-up waiting for admin approval. */
+    pending?: boolean;
+    /** Free-text job title from sign-up. Not a permission. */
+    job_title?: string;
+    company?: string;
     created_at: string;
-    last_access: string | null;
+    last_login: string | null;
 }
 
 export interface UsersListResponse {
@@ -636,18 +729,57 @@ export interface UsersListResponse {
     total: number;
 }
 
-export async function getAuthStatus(): Promise<{ setup_complete: boolean }> {
-    return request<{ setup_complete: boolean }>("/api/v1/auth/status");
+export interface AuthSession {
+    token: string;
+    expires_in: number;
+    account: SessionAccount;
+}
+
+export async function getAuthStatus(): Promise<{ setup_complete: boolean; store?: string }> {
+    return request<{ setup_complete: boolean; store?: string }>("/api/v1/auth/status");
 }
 
 export async function getAdminInfo(): Promise<AdminInfo> {
     return request<AdminInfo>("/api/v1/auth/admin");
 }
 
-export async function setupAdmin(data: { name: string; email: string; phone: string; company: string; role: string; cluster_name: string }): Promise<{ status: string; id: string }> {
-    return request<{ status: string; id: string }>("/api/v1/auth/setup", {
+export async function getMe(): Promise<SessionAccount> {
+    return request<SessionAccount>("/api/v1/auth/me");
+}
+
+export async function setupAdmin(data: { name: string; email: string; phone: string; company: string; role: string; cluster_name: string; password: string }): Promise<AuthSession> {
+    return request<AuthSession>("/api/v1/auth/setup", {
         method: "POST",
         body: JSON.stringify(data),
+    });
+}
+
+export async function login(email: string, password: string): Promise<AuthSession> {
+    return request<AuthSession>("/api/v1/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+    });
+}
+
+export async function activateAccount(token: string, password: string): Promise<AuthSession> {
+    return request<AuthSession>("/api/v1/auth/activate", {
+        method: "POST",
+        body: JSON.stringify({ token, password }),
+    });
+}
+
+/** Self sign-up. Creates a pending Viewer account; an admin must approve it. */
+export async function signup(data: { name: string; email: string; company: string; job_title: string; password: string }): Promise<{ status: string; message: string }> {
+    return request<{ status: string; message: string }>("/api/v1/auth/signup", {
+        method: "POST",
+        body: JSON.stringify(data),
+    });
+}
+
+export async function approveUser(id: string, role: "Viewer" | "Operator" | "Manager"): Promise<{ status: string; user: UserInfo }> {
+    return request<{ status: string; user: UserInfo }>(`/api/v1/users/${encodeURIComponent(id)}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ role }),
     });
 }
 
@@ -655,10 +787,16 @@ export async function getUsers(): Promise<UsersListResponse> {
     return request<UsersListResponse>("/api/v1/users");
 }
 
-export async function createUser(data: { name: string; email: string; phone: string; role: string; permissions: string[] }): Promise<{ status: string; id: string; token: string; access_link: string }> {
-    return request<{ status: string; id: string; token: string; access_link: string }>("/api/v1/users", {
+export async function createUser(data: { name: string; email: string; phone: string; role: string; permissions: string[] }): Promise<{ status: string; user: UserInfo; token: string; access_link: string }> {
+    return request<{ status: string; user: UserInfo; token: string; access_link: string }>("/api/v1/users", {
         method: "POST",
         body: JSON.stringify(data),
+    });
+}
+
+export async function regenerateAccessLink(id: string): Promise<{ token: string; access_link: string }> {
+    return request<{ token: string; access_link: string }>(`/api/v1/users/${encodeURIComponent(id)}/access-link`, {
+        method: "POST",
     });
 }
 
@@ -670,6 +808,98 @@ export async function deleteUser(id: string): Promise<{ status: string }> {
 
 export async function verifyUserToken(token: string): Promise<{ valid: boolean; user: { id: string; name: string; email: string; role: string }; company: string }> {
     return request<{ valid: boolean; user: { id: string; name: string; email: string; role: string }; company: string }>(`/api/v1/auth/verify/${encodeURIComponent(token)}`);
+}
+
+// ===== Extended Kubernetes resources (discovery /workloads) =====
+
+export type WorkloadKind =
+    | "namespaces" | "replicasets" | "statefulsets" | "daemonsets" | "jobs" | "cronjobs"
+    | "ingresses" | "networkpolicies" | "configmaps"
+    // Extended (discovery extended.go)
+    | "events" | "resourcequotas" | "limitranges" | "controlplane" | "clusterhealth"
+    | "pdbs" | "containers" | "history"
+    | "endpoints" | "endpointslices" | "loadbalancers"
+    | "serviceaccounts" | "roles" | "rolebindings" | "clusterroles" | "clusterrolebindings" | "admissionwebhooks" | "podsecurity"
+    | "persistentvolumes" | "persistentvolumeclaims" | "storageclasses" | "volumeattachments" | "csidrivers"
+    | "problempods" | "nodepools";
+
+export type GatewayKind = "gateways" | "httproutes" | "grpcroutes" | "tcproutes";
+
+/** Any endpoint that returns { items: WorkloadItem[] } (optionally with installed/message). */
+export interface ResourceListResponse {
+    kind?: string;
+    items: WorkloadItem[];
+    total: number;
+    installed?: boolean;
+    message?: string;
+}
+
+export async function getResourceList(path: string): Promise<ResourceListResponse> {
+    return request<ResourceListResponse>(path);
+}
+
+export async function getClusterVersion(): Promise<{ git_version: string; major: string; minor: string; platform: string; go_version: string; build_date: string }> {
+    return request("/api/v1/cluster/version");
+}
+
+export interface WorkloadItem {
+    kind: string;
+    name: string;
+    namespace: string;
+    status: string;
+    ready?: number;
+    desired?: number;
+    detail: string;
+    age: string;
+    created_at: string;
+    labels?: Record<string, string>;
+}
+
+export async function getWorkloads(kind: WorkloadKind, namespace?: string): Promise<{ kind: string; items: WorkloadItem[]; total: number }> {
+    const q = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
+    return request<{ kind: string; items: WorkloadItem[]; total: number }>(`/api/v1/workloads/${kind}${q}`);
+}
+
+export async function getWorkloadCounts(): Promise<Partial<Record<WorkloadKind, number>>> {
+    return request<Partial<Record<WorkloadKind, number>>>("/api/v1/workloads/counts");
+}
+
+// ===== Investigation (AI engine: RCA + correlation) =====
+
+export interface RcaRequest {
+    incident_id: string;
+    title?: string;
+    service?: string;
+    namespace?: string;
+}
+
+export interface RcaResponse {
+    incident_id: string;
+    root_cause: string;
+    confidence: number; // 0..1
+    evidence: string[];
+    recommendations: string[];
+    blast_radius?: string[] | null;
+    severity?: string | null;
+    model: string;
+}
+
+export interface CorrelationResponse {
+    incident_id: string;
+    severity: string;
+    summary: string;
+    correlated_events: Array<{ type: string; resource: string; detail: string }>;
+    blast_radius: { affected_services?: string[]; affected_pods?: number; affected_namespaces?: string[]; user_impact?: string };
+    timeline?: Array<{ time: string; event: string }> | null;
+    model: string;
+}
+
+export async function runRootCauseAnalysis(payload: RcaRequest): Promise<RcaResponse> {
+    return request<RcaResponse>("/api/v1/ai/rca", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function runCorrelationAnalysis(payload: RcaRequest): Promise<CorrelationResponse> {
+    return request<CorrelationResponse>("/api/v1/ai/analyze", { method: "POST", body: JSON.stringify(payload) });
 }
 
 // ===== Knowledge Base =====
@@ -878,18 +1108,12 @@ export interface EscalationConfig {
     quiet_start: string;
     quiet_end: string;
     min_severity: string;
-    slack_webhook_url: string;
-    twilio_account_sid: string;
-    twilio_auth_token: string;
-    twilio_from_number: string;
-    smtp_host: string;
-    smtp_port: string;
-    smtp_user: string;
-    smtp_password: string;
 }
 
 export interface EscalationStep {
     level: number;
+    stage_id?: string;
+    provider_id?: string;
     channel: string;
     status: string;
     target: string;
@@ -909,6 +1133,9 @@ export interface ActiveEscalation {
     acknowledged_by?: string;
     steps: EscalationStep[];
     current_level: number;
+    planned_stage_count: number;
+    workflow_resource_version?: string;
+    plan: EscalationStageDefinition[];
 }
 
 export interface EscalationActiveResponse {
@@ -996,6 +1223,8 @@ export interface ClusterRegistration {
     environment: string;
     region: string;
     provider: string;
+    kubernetes_service?: string;
+    container_registry?: string;
     status: string;
     health_score: number;
     workloads: number;
@@ -1231,6 +1460,7 @@ export async function getReportDetail(id: string): Promise<GeneratedReport> {
 }
 
 export async function getReportPdfUrl(id: string): Promise<string> {
+    if (getPlatformMode() === "demo") return (await import("./demo/api")).demoReportUrl(id);
     return `/api/proxy/reports/${encodeURIComponent(id)}/pdf`;
 }
 
@@ -1329,7 +1559,7 @@ export interface CloudProviderInfo {
     id: string;
     name: string;
     models: string[];
-    key_env: string;
+    default_model: string;
 }
 
 export interface ModelCatalogResponse {
@@ -1345,6 +1575,7 @@ export interface InstalledModel {
     family: string;
     parameter_size: string;
     quantization: string;
+    model_type: "chat" | "embedding";
 }
 
 export interface InstalledModelsResponse {
@@ -1353,9 +1584,29 @@ export interface InstalledModelsResponse {
 }
 
 export interface ActiveModelResponse {
+    chat_provider: string;
     chat_model: string;
     embedding_model: string;
-    endpoint: string;
+    version: number;
+    persistence: { configured: boolean; backend: string; name?: string; path?: string | null };
+}
+
+export interface ModelRuntimeResponse {
+    available: boolean;
+    provider: string;
+    loaded_models: Array<{ id: string; size: number; expires_at: string }>;
+    pull_state: "process_local";
+    error?: string;
+}
+
+export interface ModelTestResponse {
+    status: "passed";
+    provider_id: string;
+    model_id: string;
+    model_type: "chat" | "embedding";
+    latency_ms: number;
+    dimensions?: number;
+    response_received?: boolean;
 }
 
 export interface PullStatusResponse {
@@ -1369,11 +1620,15 @@ export interface CloudKeyStatus {
     id: string;
     name: string;
     has_key: boolean;
+    active: boolean;
+    inference_supported: boolean;
     models: string[];
+    default_model: string;
 }
 
 export interface CloudKeysResponse {
     providers: CloudKeyStatus[];
+    storage: { available: boolean; namespace: string; error: string | null };
 }
 
 export async function getModelCatalog(): Promise<ModelCatalogResponse> {
@@ -1388,6 +1643,10 @@ export async function getActiveModel(): Promise<ActiveModelResponse> {
     return request<ActiveModelResponse>("/api/v1/models/active");
 }
 
+export async function getModelRuntime(): Promise<ModelRuntimeResponse> {
+    return request<ModelRuntimeResponse>("/api/v1/models/runtime");
+}
+
 export async function pullModel(modelId: string): Promise<{ status: string; model_id: string; message?: string }> {
     return request<{ status: string; model_id: string; message?: string }>("/api/v1/models/pull", {
         method: "POST",
@@ -1399,10 +1658,17 @@ export async function getPullStatus(modelId: string): Promise<PullStatusResponse
     return request<PullStatusResponse>(`/api/v1/models/pull/status/${encodeURIComponent(modelId)}`);
 }
 
-export async function switchModel(modelId: string, modelType: "chat" | "embedding"): Promise<{ status: string; message: string }> {
-    return request<{ status: string; message: string }>("/api/v1/models/switch", {
+export async function switchModel(modelId: string, modelType: "chat" | "embedding", providerId: string = "ollama"): Promise<{ status: string; model_id: string; provider_id: string }> {
+    return request<{ status: string; model_id: string; provider_id: string }>("/api/v1/models/switch", {
         method: "POST",
-        body: JSON.stringify({ model_id: modelId, model_type: modelType }),
+        body: JSON.stringify({ model_id: modelId, model_type: modelType, provider_id: providerId }),
+    });
+}
+
+export async function testModel(modelType: "chat" | "embedding", providerId?: string, modelId?: string): Promise<ModelTestResponse> {
+    return request<ModelTestResponse>("/api/v1/models/test", {
+        method: "POST",
+        body: JSON.stringify({ model_type: modelType, provider_id: providerId, model_id: modelId }),
     });
 }
 
@@ -1428,4 +1694,481 @@ export async function deleteCloudKey(providerId: string): Promise<{ status: stri
     return request<{ status: string }>(`/api/v1/models/cloud/key/${encodeURIComponent(providerId)}`, {
         method: "DELETE",
     });
+}
+// ===== Cluster Info (auto-detected) =====
+
+export interface ClusterInfo {
+    cluster_name: string;
+    environment: string;
+    nodes: number;
+    pods: number;
+    provider: string;
+    region: string;
+}
+
+export async function getClusterInfo(): Promise<ClusterInfo> {
+    return request<ClusterInfo>("/api/v1/cluster-info");
+}
+
+// ===== Node Detail =====
+
+export interface NodeCondition {
+    type: string;
+    status: string;
+    reason: string;
+    message: string;
+    last_heartbeat?: string;
+    last_transition?: string;
+}
+
+export interface NodePodDetail {
+    name: string;
+    namespace: string;
+    status: string;
+    cpu: string;
+    memory: string;
+    restarts: number;
+    age: string;
+    containers: number;
+    owner?: string;
+    pod_ip?: string;
+    qos?: string;
+}
+
+export interface NodeTaint {
+    key: string;
+    value: string;
+    effect: string;
+}
+
+export interface NodeEvent {
+    type: string;
+    reason: string;
+    message: string;
+    count: number;
+    first: string;
+    last: string;
+    component: string;
+}
+
+export interface NodeDetail {
+    name: string;
+    status: string;
+    role: string;
+    kubernetes_version: string;
+    container_runtime: string;
+    os: string;
+    os_type: string;
+    architecture: string;
+    kernel: string;
+    internal_ip: string;
+    external_ip: string;
+    pod_cidr: string;
+    provider_id: string;
+    instance_type: string;
+    availability_zone: string;
+    region: string;
+    created_at: string;
+    age: string;
+    cpu_capacity: string;
+    memory_capacity: string;
+    pod_capacity: string;
+    ephemeral_storage: string;
+    cpu_used: string;
+    cpu_percent: number;
+    memory_used: string;
+    memory_percent: number;
+    pod_count: number;
+    pods: NodePodDetail[];
+    conditions: NodeCondition[];
+    labels: Record<string, string>;
+    annotations: Record<string, string>;
+    taints: NodeTaint[];
+    images: string[];
+    image_count: number;
+    events: NodeEvent[];
+    // Newer discovery builds; optional so older builds still render.
+    allocatable?: { cpu: string; memory: string; pods: string; ephemeral_storage: string };
+    allocated?: {
+        cpu_requests: string; cpu_limits: string; memory_requests: string; memory_limits: string;
+        cpu_requests_percent: number; cpu_limits_percent: number; memory_requests_percent: number; memory_limits_percent: number;
+    };
+    kubelet?: { version: string; kube_proxy: string; port: number; machine_id: string; system_uuid: string; boot_id: string };
+    unschedulable?: boolean;
+    addresses?: { type: string; address: string }[];
+    pod_cidrs?: string[];
+    yaml?: string;
+}
+
+export interface CloudSecurityGroup { id: string; name: string; }
+export interface CloudVolume { id: string; device: string; size_gb: number; type: string; encrypted: boolean; state: string; iops: number; }
+export interface CloudNetworkInterface { id: string; private_ip: string; public_ip: string; subnet_id: string; vpc_id: string; mac_address: string; status: string; }
+export interface CloudStatusChecks { system: string; instance: string; }
+
+export interface EC2InstanceDetail {
+    instance_id: string; instance_type: string; ami_id: string; ami_name: string; ami_location: string; platform: string;
+    launch_time: string; state: string; lifecycle: string; vpc_id: string; vpc_name: string; subnet_id: string;
+    availability_zone: string; az_id: string; public_ip: string; private_ip: string; public_dns: string; private_dns: string;
+    security_groups: CloudSecurityGroup[]; key_pair: string; iam_role: string; monitoring: string; ebs_optimized: boolean;
+    root_device_name: string; root_device_type: string; root_volume_size: number; volumes: CloudVolume[];
+    network_interfaces: CloudNetworkInterface[]; tags: Record<string, string>; status_checks: CloudStatusChecks;
+    vcpus: number; architecture: string; hypervisor: string; virtualization_type: string; tenancy: string;
+    reservation: string; owner: string; region: string; boot_mode: string; termination_protection: boolean;
+    stop_protection: boolean; credit_specification: string; usage_operation: string;
+}
+
+export interface NodeCloudResponse {
+    available: boolean;
+    message?: string;
+    instance_id?: string;
+    instance?: EC2InstanceDetail;
+}
+
+export interface MetricsDataPoint { timestamp: string; value: number; }
+
+export interface NodeMetricsHistory {
+    node: string;
+    range: string;
+    cpu_utilization: MetricsDataPoint[];
+    memory_utilization: MetricsDataPoint[];
+    network_in_bytes: MetricsDataPoint[];
+    network_out_bytes: MetricsDataPoint[];
+    network_packets_in: MetricsDataPoint[];
+    network_packets_out: MetricsDataPoint[];
+    disk_read_iops: MetricsDataPoint[];
+    disk_write_iops: MetricsDataPoint[];
+    disk_usage_percent: MetricsDataPoint[];
+    metadata_no_token: MetricsDataPoint[];
+    cpu_credit_usage: MetricsDataPoint[];
+    cpu_credit_balance: MetricsDataPoint[];
+}
+
+export async function getNodeDetail(name: string): Promise<NodeDetail> {
+    return request<NodeDetail>(`/api/v1/nodes/${encodeURIComponent(name)}`);
+}
+
+export async function getNodeCloudInfo(name: string): Promise<NodeCloudResponse> {
+    return request<NodeCloudResponse>(`/api/v1/nodes/${encodeURIComponent(name)}/cloud`);
+}
+
+export async function getNodeMetrics(name: string, range: string = "1h"): Promise<NodeMetricsHistory> {
+    return request<NodeMetricsHistory>(`/api/v1/metrics/node/${encodeURIComponent(name)}?range=${range}`);
+}
+
+// ===== RBAC analyzer (discovery SubjectAccessReview) =====
+export interface RbacCheckResult {
+    label?: string;
+    verb: string;
+    group?: string;
+    resource: string;
+    subresource?: string;
+    allowed: boolean;
+    denied?: boolean;
+    reason?: string;
+    error?: string;
+}
+
+export async function rbacCanI(subject: { kind: string; name: string; namespace?: string }): Promise<{ results: RbacCheckResult[] }> {
+    return request("/api/v1/rbac/can-i", { method: "POST", body: JSON.stringify({ subject }) });
+}
+
+// ===== Notification workspace (backend-generated snapshot) =====
+export interface NotificationWorkflowStage {
+    level: number;
+    key: string;
+    label: string;
+    kind: "notify" | "manual_review";
+    provider_id?: string;
+    wait_seconds: number;
+    delay_seconds: number;
+    target_mode: string;
+    target_kind: string;
+    target_configured: boolean;
+    provider_configured: boolean;
+    enabled: boolean;
+}
+
+export interface NotificationActivity {
+    id: string;
+    operation: "test" | "delivery";
+    provider_id: string;
+    status: string;
+    source: string;
+    incident_id?: string;
+    title?: string;
+    external_id?: string;
+    delivered_count?: number;
+    error?: string;
+    created_at: string;
+}
+
+export interface EscalationStageDefinition {
+    id: string;
+    label: string;
+    kind: "notify" | "manual_review";
+    provider_id?: string;
+    wait_seconds: number;
+    target_mode: "provider_default" | "primary_email" | "secondary_email" | "primary_phone" | "secondary_phone";
+    enabled: boolean;
+}
+
+export interface EscalationWorkflowDocument {
+    schema_version: number;
+    resource_version?: string;
+    policy: EscalationConfig;
+    stages: EscalationStageDefinition[];
+    storage_available: boolean;
+    updated_at: string;
+}
+
+export interface NotificationOverview {
+    as_of: string;
+    paused: boolean;
+    policy: EscalationConfig;
+    workflow_document: EscalationWorkflowDocument;
+    workflow: NotificationWorkflowStage[];
+    summary: {
+        providers_total: number;
+        configured: number;
+        healthy: number;
+        untested: number;
+        error: number;
+        active_escalations: number;
+        history_total: number;
+        activity_24h: number;
+        success_24h: number;
+        failed_24h: number;
+        warning_24h: number;
+    };
+    providers: IntegrationInfo[];
+    active: ActiveEscalation[];
+    history: ActiveEscalation[];
+    activity: NotificationActivity[];
+}
+
+export async function getNotificationOverview(): Promise<NotificationOverview> {
+    return request<NotificationOverview>("/api/v1/notification/overview");
+}
+
+export async function updateEscalationWorkflow(workflow: EscalationWorkflowDocument): Promise<EscalationWorkflowDocument> {
+    return request<EscalationWorkflowDocument>("/api/v1/escalation/workflow", {
+        method: "PUT",
+        body: JSON.stringify(workflow),
+    });
+}
+
+export async function setEscalationPaused(paused: boolean): Promise<{ status: string }> {
+    return request<{ status: string }>(paused ? "/api/v1/escalation/pause" : "/api/v1/escalation/resume", {
+        method: "POST",
+        body: JSON.stringify({}),
+    });
+}
+
+// ===== Workspace Settings (MongoDB, admin-only) =====
+export interface WorkspaceSettings {
+    workspace_id: string;
+    name: string;
+    company: string;
+    custom_domain: string;
+    primary_contact_email: string;
+    timezone: string;
+    locale: string;
+    version: number;
+    created_at: string;
+    updated_at: string;
+    updated_by: string;
+}
+export type WorkspaceSettingsPatch = Pick<WorkspaceSettings, "version" | "name" | "company" | "custom_domain" | "primary_contact_email" | "timezone" | "locale">;
+export async function getWorkspaceSettings(): Promise<WorkspaceSettings> { return request<WorkspaceSettings>("/api/v1/settings/workspace"); }
+export async function updateWorkspaceSettings(value: WorkspaceSettingsPatch): Promise<WorkspaceSettings> { return request<WorkspaceSettings>("/api/v1/settings/workspace", { method: "PATCH", body: JSON.stringify(value) }); }
+export async function resetWorkspaceSettings(version: number): Promise<WorkspaceSettings> { return request<WorkspaceSettings>("/api/v1/settings/workspace/reset", { method: "POST", body: JSON.stringify({ version }) }); }
+
+// ===== Cloud accounts (AWS via assumed IAM role) =====
+
+export interface AwsBootstrap {
+    external_id: string;
+    principal_arn: string;
+    connector_template: string;
+    /** CloudFormation quick-create link; empty when no hosted template is configured. */
+    launch_url: string;
+    same_account: boolean;
+}
+
+export interface AwsAccount {
+    name: string;
+    account_id: string;
+    role_arn: string;
+    region: string;
+    created_at: string;
+}
+
+export interface CloudStack {
+    name: string;
+    status: string;
+    reason?: string;
+    outputs?: Record<string, string>;
+}
+
+/** The cloud this cluster runs in, detected from node providerID and verified with the pod's identity. */
+export interface CloudHost {
+    provider: "aws" | "azure" | "gcp" | "kind" | "other";
+    provider_name: string;
+    service: string;
+    account_id: string;
+    account_label: string;
+    account_name?: string;
+    region: string;
+    zones: string[];
+    cluster?: string;
+    resource_group?: string;
+    nodes: number;
+    detected_from: string;
+    identity: { verified: boolean; source: "pod_identity" | "node_identity" | "none"; principal: string; error?: string; hint?: string };
+    checked_at: string;
+}
+
+export async function getCloudHost(refresh = false): Promise<CloudHost> {
+    return request<CloudHost>(`/api/v1/cloud/host${refresh ? "?refresh=1" : ""}`);
+}
+
+export async function awsBootstrap(region = "us-east-1"): Promise<AwsBootstrap> {
+    return request<AwsBootstrap>(`/api/v1/cloud/aws/bootstrap?region=${encodeURIComponent(region)}`, { method: "POST", body: "{}" });
+}
+
+export async function getAwsAccounts(): Promise<{ accounts: AwsAccount[]; total: number }> {
+    return request<{ accounts: AwsAccount[]; total: number }>("/api/v1/cloud/aws/accounts");
+}
+
+export async function connectAwsAccount(data: { name: string; role_arn: string; external_id: string; region: string }): Promise<{ status: string; name: string; account_id: string }> {
+    return request("/api/v1/cloud/aws/accounts", { method: "POST", body: JSON.stringify(data) });
+}
+
+export async function disconnectAwsAccount(name: string): Promise<{ status: string }> {
+    return request(`/api/v1/cloud/aws/accounts/${encodeURIComponent(name)}`, { method: "DELETE" });
+}
+
+export async function getAwsStacks(name: string): Promise<{ stacks: CloudStack[]; total: number }> {
+    return request(`/api/v1/cloud/aws/accounts/${encodeURIComponent(name)}/stacks`);
+}
+
+export async function createAwsStack(name: string, kind: "bedrock-access"): Promise<CloudStack> {
+    return request(`/api/v1/cloud/aws/accounts/${encodeURIComponent(name)}/stacks`, { method: "POST", body: JSON.stringify({ kind }) });
+}
+
+export async function deleteAwsStack(name: string, stack: string): Promise<{ status: string }> {
+    return request(`/api/v1/cloud/aws/accounts/${encodeURIComponent(name)}/stacks/${encodeURIComponent(stack)}`, { method: "DELETE" });
+}
+
+// ===== AI provider choice (local / direct API / cloud platform) =====
+
+export type AiSource = "local" | "direct_api" | "cloud_platform";
+
+export interface DirectProviderStatus {
+    id: string;
+    name: string;
+    default_model: string;
+    models: string[];
+    console: string;
+    has_key: boolean;
+    active: boolean;
+}
+
+export interface CloudPlatformStatus {
+    id: string;
+    name: string;
+    cloud: string;
+    available: boolean;
+    default_model: string;
+    models: string[];
+    accounts: string[];
+    active: boolean;
+}
+
+export interface LocalRuntimeStatus {
+    id: "ollama" | "vllm";
+    name: string;
+    available: boolean;
+    active: boolean;
+}
+
+export interface ProvidersResponse {
+    active: { chat_provider: string; chat_model: string; embedding_model: string; cloud_account: string; source: AiSource; version: number };
+    local: LocalRuntimeStatus[];
+    direct: DirectProviderStatus[];
+    platforms: CloudPlatformStatus[];
+    storage: { available: boolean; namespace: string; error: string | null };
+}
+
+export interface GpuNode { name: string; resource: string; capacity: number; allocatable: number; model: string; ready: boolean }
+export interface GpuResponse { nodes: GpuNode[]; gpu_nodes: number; total_gpus: number }
+
+export async function getProviders(): Promise<ProvidersResponse> {
+    return request<ProvidersResponse>("/api/v1/models/providers");
+}
+
+export async function getProviderModels(providerId: string, account = ""): Promise<{ provider_id: string; models: string[]; source: string }> {
+    const q = account ? `?account=${encodeURIComponent(account)}` : "";
+    return request(`/api/v1/models/providers/${encodeURIComponent(providerId)}/models${q}`);
+}
+
+export async function activateProvider(providerId: string, modelId: string, account = ""): Promise<{ status: string; source: AiSource }> {
+    return request("/api/v1/models/switch", { method: "POST", body: JSON.stringify({ provider_id: providerId, model_id: modelId, model_type: "chat", account }) });
+}
+
+export async function testProvider(providerId: string, modelId: string, account = ""): Promise<ModelTestResponse> {
+    return request<ModelTestResponse>("/api/v1/models/test", { method: "POST", body: JSON.stringify({ model_type: "chat", provider_id: providerId, model_id: modelId, account }) });
+}
+
+export async function getGpus(): Promise<GpuResponse> {
+    return request<GpuResponse>("/api/v1/gpus");
+}
+
+export async function connectAwsSameAccount(name: string, region: string): Promise<{ status: string; name: string; account_id: string }> {
+    return request("/api/v1/cloud/aws/accounts/self", { method: "POST", body: JSON.stringify({ name, region }) });
+}
+
+// ===== Cloud platform connections (no keys: cloud identity) =====
+
+export interface AzureConnection { name: string; endpoint: string; deployment: string; resource_group: string; subscription: string }
+export interface GcpConnection { name: string; project: string; location: string; model: string; models: string[] }
+
+export interface CatalogModel {
+    id: string; name: string; version: string; publisher: string; lifecycle: string;
+    state: "available" | "enabled" | "deployed"; invoke_id: string; installable: boolean; notes: string;
+}
+
+export async function getProviderCatalog(providerId: string, account: string): Promise<{ models: CatalogModel[] }> {
+    return request(`/api/v1/models/providers/${encodeURIComponent(providerId)}/catalog?account=${encodeURIComponent(account)}`);
+}
+export async function installAzureModel(name: string, model: string, version: string): Promise<{ deployment: string; note: string }> {
+    return request(`/api/v1/models/azure/connections/${encodeURIComponent(name)}/deployments`, { method: "POST", body: JSON.stringify({ model, version }) });
+}
+export async function removeAzureModel(name: string, deployment: string): Promise<{ status: string }> {
+    return request(`/api/v1/models/azure/connections/${encodeURIComponent(name)}/deployments/${encodeURIComponent(deployment)}`, { method: "DELETE" });
+}
+export async function enableGcpModel(name: string, model: string): Promise<{ status: string }> {
+    return request(`/api/v1/models/gcp/connections/${encodeURIComponent(name)}/models`, { method: "POST", body: JSON.stringify({ model }) });
+}
+export async function disableGcpModel(name: string, model: string): Promise<{ status: string }> {
+    return request(`/api/v1/models/gcp/connections/${encodeURIComponent(name)}/models/${encodeURIComponent(model)}`, { method: "DELETE" });
+}
+
+export async function getAzureConnections(): Promise<{ connections: AzureConnection[] }> {
+    return request("/api/v1/models/azure/connections");
+}
+export async function connectAzure(data: { name: string; endpoint: string; deployment: string; resource_group?: string; subscription?: string }): Promise<{ status: string; latency_ms: number }> {
+    return request("/api/v1/models/azure/connections", { method: "POST", body: JSON.stringify(data) });
+}
+export async function disconnectAzure(name: string, deleteResources: boolean): Promise<{ status: string; azure_resources: string }> {
+    return request(`/api/v1/models/azure/connections/${encodeURIComponent(name)}${deleteResources ? "?delete_resources=true" : ""}`, { method: "DELETE" });
+}
+
+export async function getGcpConnections(): Promise<{ connections: GcpConnection[] }> {
+    return request("/api/v1/models/gcp/connections");
+}
+export async function connectGcp(data: { name: string; project: string; location: string; model: string }): Promise<{ status: string; latency_ms: number }> {
+    return request("/api/v1/models/gcp/connections", { method: "POST", body: JSON.stringify(data) });
+}
+export async function disconnectGcp(name: string): Promise<{ status: string }> {
+    return request(`/api/v1/models/gcp/connections/${encodeURIComponent(name)}`, { method: "DELETE" });
 }

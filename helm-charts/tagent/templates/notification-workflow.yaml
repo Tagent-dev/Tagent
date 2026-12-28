@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-notification-workflow
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: notification
+# Intentionally empty. The service seeds the initial workflow from the deployed
+# escalation values, so the chart never ships fake workflow stages.
+data: {}

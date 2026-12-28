@@ -3,15 +3,28 @@
 import { useEffect, useState } from "react";
 import { getCostSummary, type CostSummary } from "@/lib/api";
 
+const ACCENTS = {
+    blue: { icon: "#2563eb", tint: "#eff6ff", bar: "#3b82f6" },
+    emerald: { icon: "#059669", tint: "#ecfdf5", bar: "#10b981" },
+    indigo: { icon: "#2861d5", tint: "#eff5ff", bar: "#4275dd" },
+    amber: { icon: "#d97706", tint: "#fffbeb", bar: "#f59e0b" },
+} as const;
+
+type Accent = keyof typeof ACCENTS;
+
 export function CostStatsRow() {
     const [data, setData] = useState<CostSummary | null>(null);
+    const [error, setError] = useState(false);
 
     useEffect(() => {
         async function load() {
             try {
                 const d = await getCostSummary();
                 setData(d);
-            } catch { }
+                setError(false);
+            } catch {
+                setError(true);
+            }
         }
         load();
         const interval = setInterval(load, 15000);
@@ -23,7 +36,6 @@ export function CostStatsRow() {
     const itemCount = data?.items?.length || 0;
     const recCount = data?.recommendations?.length || 0;
 
-    // Derive efficiency score from savings vs spend
     let efficiencyScore = 0;
     if (data) {
         const spend = parseFloat(data.monthly_spend.replace(/[^0-9.]/g, "")) || 1;
@@ -31,50 +43,57 @@ export function CostStatsRow() {
         efficiencyScore = Math.round(((spend - savings) / spend) * 100);
     }
 
-    // Derive idle resources from items with low cost basis
     const idleResources = data?.items?.filter(i => i.basis === "idle" || i.basis.includes("unused")).length || 0;
+    const status = error && !data ? "Cost summary unavailable" : !data ? "Loading latest cost data…" : "";
 
     return (
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-            <StatCard label="Monthly Spend" value={monthlySpend} trend={data ? `${itemCount} tracked resources` : ""} trendColor="#f0883e" icon="dollar" color="#58a6ff" />
-            <StatCard label="Potential Savings" value={potentialSavings} trend={data ? `${recCount} opportunities` : ""} trendColor="#3fb950" icon="trending" color="#3fb950" />
-            <StatCard label="Efficiency Score" value={data ? `${efficiencyScore}%` : "—"} trend={data ? "AI calculated" : ""} trendColor="#3fb950" icon="gauge" color="#a371f7" ring={efficiencyScore} />
-            <StatCard label="Idle Resources" value={data ? String(idleResources) : "—"} trend={data ? "detected by AI" : ""} trendColor="#3fb950" icon="pause" color="#f0883e" />
-            <StatCard label="Tracked Items" value={data ? String(itemCount) : "—"} trend={data ? "across all namespaces" : ""} trendColor="#f0883e" icon="chart" color="#22d3ee" />
-            <StatCard label="Optimization Opportunities" value={data ? String(recCount) : "—"} trend={data ? "AI recommendations" : ""} trendColor="#3fb950" icon="target" color="#3fb950" ring={recCount > 0 ? Math.min(recCount * 10, 100) : 0} />
-        </div>
+        <section aria-label="Cost summary" className="space-y-2.5">
+            {status && (
+                <div role={error ? "alert" : "status"} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${error ? "border-red-200 bg-red-50 text-red-700" : "border-blue-200 bg-blue-50 text-blue-700"}`}>
+                    <span aria-hidden="true" className={`h-2 w-2 rounded-full ${error ? "bg-red-500" : "animate-pulse bg-blue-500"}`} />
+                    {status}
+                </div>
+            )}
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+                <StatCard label="Monthly Spend" value={monthlySpend} trend={data ? `${itemCount} tracked resources` : "Awaiting data"} trendTone="text-blue-700" icon="dollar" accent="blue" />
+                <StatCard label="Potential Savings" value={potentialSavings} trend={data ? `${recCount} opportunities` : "Awaiting data"} trendTone="text-emerald-700" icon="trending" accent="emerald" />
+                <StatCard label="Efficiency Score" value={data ? `${efficiencyScore}%` : "—"} trend={data ? "AI calculated" : "Awaiting data"} trendTone="text-indigo-700" icon="gauge" accent="indigo" ring={efficiencyScore} />
+                <StatCard label="Idle Resources" value={data ? String(idleResources) : "—"} trend={data ? "Detected by AI" : "Awaiting data"} trendTone="text-amber-700" icon="pause" accent="amber" />
+                <StatCard label="Tracked Items" value={data ? String(itemCount) : "—"} trend={data ? "Across all namespaces" : "Awaiting data"} trendTone="text-blue-700" icon="chart" accent="blue" />
+                <StatCard label="Optimization Opportunities" value={data ? String(recCount) : "—"} trend={data ? "AI recommendations" : "Awaiting data"} trendTone="text-emerald-700" icon="target" accent="emerald" ring={recCount > 0 ? Math.min(recCount * 10, 100) : 0} />
+            </div>
+        </section>
     );
 }
 
-function StatCard({ label, value, trend, trendColor, icon, color, ring }: {
-    label: string; value: string; trend: string; trendColor: string; icon: string; color: string; ring?: number;
+function StatCard({ label, value, trend, trendTone, icon, accent, ring }: {
+    label: string; value: string; trend: string; trendTone: string; icon: string; accent: Accent; ring?: number;
 }) {
-    const r = 18; const c = 2 * Math.PI * r;
-    const offset = ring ? c - (ring / 100) * c : 0;
+    const palette = ACCENTS[accent];
     return (
-        <div className="rounded-[10px] border border-[#21262d] bg-[#161b22] p-3 hover:border-[#30363d] transition-colors" style={{ background: `radial-gradient(circle at 85% 25%, ${color}15 0%, transparent 55%), #161b22` }}>
-            <div className="flex items-center justify-between mb-1.5">
-                <p className="text-[10.5px] text-[#8b949e] font-medium">{label}</p>
-                <IconSmall icon={icon} color={color} />
+        <article className="min-w-0 rounded-xl border border-border bg-white p-4 shadow-card transition-colors hover:border-slate-300">
+            <div className="mb-3 flex items-start justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">{label}</p>
+                <IconSmall icon={icon} color={palette.icon} tint={palette.tint} />
             </div>
-            <p className="text-[22px] font-bold text-[#e6edf3] leading-none font-mono">{value}</p>
-            <p className="text-[10px] mt-1.5 font-medium" style={{ color: trendColor }}>{trend}</p>
+            <p className="truncate font-mono text-2xl font-bold leading-none tracking-tight text-slate-900" title={value}>{value}</p>
+            <p className={`mt-2 truncate text-xs font-medium ${trendTone}`} title={trend}>{trend}</p>
             {ring !== undefined && ring > 0 && (
-                <div className="mt-2">
-                    <svg width="100%" height="4" viewBox="0 0 100 4" preserveAspectRatio="none">
-                        <rect x="0" y="0" width="100" height="4" rx="2" fill="#21262d" />
-                        <rect x="0" y="0" width={ring} height="4" rx="2" fill={color} style={{ filter: `drop-shadow(0 0 3px ${color})` }} />
+                <div className="mt-3" aria-label={`${label}: ${ring}%`} role="img">
+                    <svg width="100%" height="6" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+                        <rect x="0" y="0" width="100" height="6" rx="3" fill="#e2e8f0" />
+                        <rect x="0" y="0" width={ring} height="6" rx="3" fill={palette.bar} />
                     </svg>
                 </div>
             )}
-        </div>
+        </article>
     );
 }
 
-function IconSmall({ icon, color }: { icon: string; color: string }) {
+function IconSmall({ icon, color, tint }: { icon: string; color: string; tint: string }) {
     return (
-        <div className="w-6 h-6 rounded-md flex items-center justify-center" style={{ background: `${color}20` }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: tint }}>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 {icon === "dollar" && <><line x1="12" y1="1" x2="12" y2="23" /><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></>}
                 {icon === "trending" && <><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></>}
                 {icon === "gauge" && <><circle cx="12" cy="12" r="10" /><path d="M12 8v4l3 3" /></>}

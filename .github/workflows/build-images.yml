@@ -18,6 +18,7 @@ on:
             ai-engine,
             remediation,
             notification,
+            cloud,
             web,
           ]
         default: all
@@ -41,6 +42,7 @@ jobs:
       ai-engine: ${{ steps.filter.outputs.ai-engine }}
       remediation: ${{ steps.filter.outputs.remediation }}
       notification: ${{ steps.filter.outputs.notification }}
+      cloud: ${{ steps.filter.outputs.cloud }}
       web: ${{ steps.filter.outputs.web }}
     steps:
       - uses: actions/checkout@v6
@@ -66,6 +68,9 @@ jobs:
             notification:
               - 'backend/services/notification/**'
               - 'deployment/docker/notification.Dockerfile'
+            cloud:
+              - 'backend/services/cloud/**'
+              - 'deployment/docker/cloud.Dockerfile'
             web:
               - 'frontend/web/**'
               - 'deployment/docker/web.Dockerfile'
@@ -201,6 +206,28 @@ jobs:
           tags: ${{ env.ORG }}/tagent-notification:latest
           cache-from: type=gha,scope=notification
           cache-to: type=gha,scope=notification,mode=max
+
+  build-cloud:
+    needs: changes
+    if: needs.changes.outputs.cloud == 'true' || github.event.inputs.service == 'all' || github.event.inputs.service == 'cloud' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ env.ORG }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deployment/docker/cloud.Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ env.ORG }}/tagent-cloud:latest
+          cache-from: type=gha,scope=cloud
+          cache-to: type=gha,scope=cloud,mode=max
 
   build-web:
     needs: changes

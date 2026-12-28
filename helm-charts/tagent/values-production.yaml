@@ -18,7 +18,7 @@ web:
 # Production Ollama: bigger model, persistent disk, higher resources
 ollama:
   enabled: true
-  model: "llama3.1:8b"
+  model: "llama3.2:1b"
   embeddingModel: "nomic-embed-text"
   persistence:
     enabled: true

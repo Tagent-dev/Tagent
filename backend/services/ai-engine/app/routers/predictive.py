@@ -7,14 +7,15 @@ Endpoints:
 - POST /predictive/collect      → trigger a manual data collection
 """
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
-from app.providers import OllamaProvider
-from app import predictive
 import json
 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app import predictive
+from app.provider_router import provider
+
 router = APIRouter()
-provider = OllamaProvider()
 
 
 class ExplainRequest(BaseModel):
@@ -64,7 +65,7 @@ async def trigger_collection():
 async def explain_prediction(request: ExplainRequest):
     """Use AI to explain a prediction and suggest actions."""
     if not await provider.health():
-        raise HTTPException(status_code=503, detail="Ollama not reachable.")
+        raise HTTPException(status_code=503, detail=provider.unavailable_message())
 
     system = """You are Tagent Predictive AI. Given a failure prediction and its evidence,
 provide a detailed explanation of what is happening and what will likely fail.

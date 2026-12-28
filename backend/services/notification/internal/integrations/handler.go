@@ -1,81 +1,74 @@
 package integrations
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
+	"github.com/tagent-ai/tagent/backend/services/notification/internal/providers"
 )
 
-// RegisterRoutes adds integration endpoints to the Gin router
-func RegisterRoutes(router *gin.Engine) {
+func RegisterRoutes(router *gin.Engine, service *Service) {
 	g := router.Group("/integrations")
-
-	// List all integrations with their connection status
 	g.GET("", func(c *gin.Context) {
-		all := GetAllIntegrations()
-		c.JSON(200, gin.H{
-			"integrations": all,
-			"total":        len(all),
-			"connected":    countConnected(all),
-		})
-	})
-
-	// Get single integration details
-	g.GET("/:id", func(c *gin.Context) {
-		intg := GetIntegration(c.Param("id"))
-		if intg == nil {
-			c.JSON(404, gin.H{"error": "integration not found"})
-			return
+		items := service.List(c.Request.Context())
+		connected := 0
+		for _, item := range items {
+			if item.Configured {
+				connected++
+			}
 		}
-		c.JSON(200, intg)
+		c.JSON(http.StatusOK, gin.H{"integrations": items, "total": len(items), "connected": connected})
 	})
-
-	// Test an integration connection
-	g.POST("/:id/test", func(c *gin.Context) {
-		intg := GetIntegration(c.Param("id"))
-		if intg == nil {
-			c.JSON(404, gin.H{"error": "integration not found"})
-			return
-		}
-		if !intg.Configured {
-			c.JSON(400, gin.H{
-				"error":    "integration not configured",
-				"env_vars": intg.EnvVars,
-				"message":  "Set the required environment variables and restart the service",
-			})
-			return
-		}
-		// For now, return success if configured (real implementation would ping the service)
-		c.JSON(200, gin.H{
-			"id":      intg.ID,
-			"status":  "success",
-			"message": intg.Name + " connection test passed",
-			"health":  "healthy",
-		})
-	})
-
-	// Get integration health summary
+	// Register health before /:id so "health" is not treated as an ID.
 	g.GET("/health", func(c *gin.Context) {
-		all := GetAllIntegrations()
-		healthy := 0
-		for _, i := range all {
-			if i.Health == "healthy" {
+		items := service.List(c.Request.Context())
+		healthy, configured := 0, 0
+		for _, item := range items {
+			if item.Configured {
+				configured++
+			}
+			if item.Health == "healthy" {
 				healthy++
 			}
 		}
-		c.JSON(200, gin.H{
-			"total_integrations": len(all),
-			"healthy":            healthy,
-			"unhealthy":          len(all) - healthy,
-			"overall_health":     float64(healthy) / float64(len(all)) * 100,
-		})
+		c.JSON(http.StatusOK, gin.H{"total_integrations": len(items), "configured": configured, "healthy": healthy, "unhealthy": configured - healthy})
 	})
-}
-
-func countConnected(integrations []Integration) int {
-	count := 0
-	for _, i := range integrations {
-		if i.Status == "connected" {
-			count++
+	g.GET("/:id", func(c *gin.Context) {
+		item := service.state(c.Request.Context(), c.Param("id"))
+		if item == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "integration not found"})
+			return
 		}
-	}
-	return count
+		c.JSON(http.StatusOK, item)
+	})
+	g.POST("/:id/test", func(c *gin.Context) {
+		item := service.state(c.Request.Context(), c.Param("id"))
+		if item == nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "integration not found"})
+			return
+		}
+		if !item.Configured {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "integration is not configured"})
+			return
+		}
+		result, err := service.Test(c.Request.Context(), item.ID)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"id": item.ID, "status": "failed", "health": "unhealthy", "error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"id": item.ID, "status": result.Status, "health": "healthy", "message": item.Name + " connection test passed", "external_id": result.ExternalID})
+	})
+	g.POST("/:id/send", func(c *gin.Context) {
+		var message providers.Message
+		if err := c.ShouldBindJSON(&message); err != nil || message.Title == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "title is required"})
+			return
+		}
+		result, err := service.Send(c.Request.Context(), c.Param("id"), message)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"status": "failed", "error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, result)
+	})
 }

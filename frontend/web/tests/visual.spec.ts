@@ -22,6 +22,10 @@ const pages = [
     { path: "/audit", name: "audit" },
     { path: "/cli", name: "cli" },
     { path: "/clusters", name: "clusters" },
+    { path: "/integrations", name: "integrations" },
+    { path: "/models", name: "models" },
+    { path: "/admin/users", name: "user-management" },
+    { path: "/setup", name: "setup" },
 ];
 
 for (const page of pages) {

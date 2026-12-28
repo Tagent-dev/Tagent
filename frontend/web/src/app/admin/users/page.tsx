@@ -1,241 +1,271 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { request, ApiError, approveUser, createUser, deleteUser, getUsers, regenerateAccessLink, type UserInfo } from "@/lib/api";
+import { useSessionAccount } from "@/components/AuthGate";
 
-interface User {
-    id: string;
-    name: string;
-    email: string;
-    phone: string;
-    role: string;
-    permissions: string[];
-    token: string;
-    createdAt: string;
-    lastAccess: string | null;
-}
+const PERMISSIONS = ["view", "execute-remediation", "manage-integrations", "manage-autoscaling", "view-costs", "manage-alerts"];
+const EMPTY_FORM = { name: "", email: "", phone: "", role: "Viewer", permissions: ["view"] };
 
 export default function UserManagementPage() {
-    const [users, setUsers] = useState<User[]>([]);
+    const admin = useSessionAccount();
+    const [users, setUsers] = useState<UserInfo[]>([]);
+    const [loading, setLoading] = useState(true);
     const [showForm, setShowForm] = useState(false);
-    const [form, setForm] = useState({ name: "", email: "", phone: "", role: "Viewer", permissions: ["view"] });
-    const [admin, setAdmin] = useState<any>(null);
+    const [form, setForm] = useState(EMPTY_FORM);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+    // Freshly issued link: shown once because the server stores only its hash.
+    const [issued, setIssued] = useState<{ name: string; link: string } | null>(null);
+    const [copied, setCopied] = useState(false);
 
-    useEffect(() => {
-        const adminData = localStorage.getItem("tagent_admin");
-        if (adminData) setAdmin(JSON.parse(adminData));
-
-        // Try to fetch users from backend first
-        async function fetchUsers() {
-            try {
-                const res = await fetch("/api/proxy/users");
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.users && data.users.length > 0) {
-                        setUsers(data.users);
-                        return;
-                    }
-                }
-            } catch { }
-            // Fallback to localStorage
-            const usersData = localStorage.getItem("tagent_users");
-            if (usersData) setUsers(JSON.parse(usersData));
+    const load = useCallback(async () => {
+        try {
+            const data = await getUsers();
+            setUsers(data.users || []);
+            setError("");
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Could not load team members.");
+        } finally {
+            setLoading(false);
         }
-        fetchUsers();
     }, []);
 
-    const createUser = async () => {
-        const token = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-        const newUser: User = {
-            id: crypto.randomUUID(),
-            name: form.name,
-            email: form.email,
-            phone: form.phone,
-            role: form.role,
-            permissions: form.permissions,
-            token: token,
-            createdAt: new Date().toISOString(),
-            lastAccess: null,
-        };
+    useEffect(() => { load(); }, [load]);
 
-        // Try backend first
+    const linkFor = (path: string) => `${window.location.origin}${path}`;
+
+    const notify = async (name: string, link: string) => {
         try {
-            const res = await fetch("/api/proxy/users", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name: form.name, email: form.email, phone: form.phone, role: form.role, permissions: form.permissions }),
-            });
-            if (res.ok) {
-                const data = await res.json();
-                newUser.id = data.id;
-                newUser.token = data.token;
-            }
-        } catch { }
-
-        // Always save to localStorage as well
-        const updated = [...users, newUser];
-        setUsers(updated);
-        localStorage.setItem("tagent_users", JSON.stringify(updated));
-
-        // Send email with unique access link
-        const accessLink = `${window.location.origin}/access/${newUser.token}`;
-        try {
-            await fetch("/api/proxy/notify", {
+            await request("/api/v1/notify", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     channel: "email",
                     title: `Tagent Dashboard Access - ${admin?.company || "Your Organization"}`,
-                    message: `Hi ${newUser.name},\n\nYou have been granted access to the Tagent AI Operations Dashboard.\n\nYour unique access link:\n${accessLink}\n\nRole: ${newUser.role}\nCompany: ${admin?.company || ""}\nGranted by: ${admin?.name || "Administrator"}\n\nThis link is unique to you. Do not share it with others.\n\n— Tagent AI Operations Command`,
+                    message: `Hi ${name},\n\nYou have been granted access to the Tagent AI Operations Dashboard.\n\nOpen this link once to set your password:\n${link}\n\nGranted by: ${admin?.name || "Administrator"}\n\nThis link works one time. Do not share it.\n\n— Tagent AI Operations Command`,
                     severity: "low",
-                    link: accessLink,
+                    link,
                 }),
             });
-        } catch { }
-
-        setForm({ name: "", email: "", phone: "", role: "Viewer", permissions: ["view"] });
-        setShowForm(false);
+        } catch { /* email is best-effort */ }
     };
 
-    const deleteUser = (id: string) => {
-        const updated = users.filter(u => u.id !== id);
-        setUsers(updated);
-        localStorage.setItem("tagent_users", JSON.stringify(updated));
-    };
-
-    const getAccessLink = (token: string) => {
-        if (typeof window !== "undefined") {
-            return `${window.location.origin}/access/${token}`;
+    const handleCreate = async () => {
+        setSaving(true);
+        setError("");
+        try {
+            const res = await createUser({ name: form.name, email: form.email.trim(), phone: form.phone, role: form.role, permissions: form.permissions });
+            const link = linkFor(res.access_link);
+            setIssued({ name: res.user.name, link });
+            setCopied(false);
+            notify(res.user.name, link);
+            setForm(EMPTY_FORM);
+            setShowForm(false);
+            await load();
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Could not create user.");
+        } finally {
+            setSaving(false);
         }
-        return `/access/${token}`;
     };
+
+    const handleRegenerate = async (u: UserInfo) => {
+        setError("");
+        try {
+            const res = await regenerateAccessLink(u.id);
+            setIssued({ name: u.name, link: linkFor(res.access_link) });
+            setCopied(false);
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Could not create a new link.");
+        }
+    };
+
+    const [approveRole, setApproveRole] = useState<Record<string, "Viewer" | "Operator" | "Manager">>({});
+
+    const handleApprove = async (u: UserInfo) => {
+        setError("");
+        try {
+            const res = await approveUser(u.id, approveRole[u.id] ?? "Viewer");
+            setUsers(list => list.map(x => (x.id === u.id ? res.user : x)));
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Could not approve user.");
+        }
+    };
+
+    const handleDelete = async (u: UserInfo) => {
+        if (!window.confirm(`Remove ${u.name}? They will lose access immediately.`)) return;
+        setError("");
+        try {
+            await deleteUser(u.id);
+            setUsers(list => list.filter(x => x.id !== u.id));
+        } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Could not delete user.");
+        }
+    };
+
+    const copy = async (text: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+        } catch { /* clipboard blocked */ }
+    };
+
+    const inputCls = "h-9 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20";
 
     return (
-        <div className="flex-1 overflow-y-auto bg-[#0d1117] p-6">
-            {/* Admin Info */}
-            {admin && (
-                <div className="rounded-xl border border-[#21262d] bg-[#161b22] p-4 mb-4">
-                    <div className="flex items-center justify-between">
+        <div className="flex-1 overflow-y-auto bg-background p-6">
+            <div className="mx-auto max-w-5xl space-y-4">
+                {admin && (
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-white p-4 shadow-card">
                         <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500/40 to-purple-500/40 border border-blue-500/30 flex items-center justify-center">
-                                <span className="text-[14px] text-blue-200 font-bold">{admin.name?.charAt(0)?.toUpperCase()}</span>
+                            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-indigo-100 bg-indigo-50">
+                                <span className="text-[14px] font-semibold text-indigo-700">{admin.name?.charAt(0)?.toUpperCase()}</span>
                             </div>
                             <div>
-                                <p className="text-[14px] font-semibold text-[#e6edf3]">{admin.name}</p>
-                                <p className="text-[11px] text-[#8b949e]">{admin.email} · {admin.role} · {admin.company}</p>
+                                <p className="text-[14px] font-semibold text-slate-900">{admin.name}</p>
+                                <p className="text-xs text-slate-500">{[admin.email, admin.role, admin.company].filter(Boolean).join(" · ")}</p>
                             </div>
                         </div>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold" style={{ background: "rgba(63,185,80,0.15)", color: "#3fb950" }}>Administrator</span>
-                    </div>
-                </div>
-            )}
-
-            {/* Header */}
-            <div className="flex items-center justify-between mb-4">
-                <div>
-                    <h1 className="text-[18px] font-bold text-[#e6edf3]">User Management</h1>
-                    <p className="text-[12px] text-[#8b949e] mt-0.5">Create and manage team members who can access this dashboard.</p>
-                </div>
-                <button
-                    onClick={() => setShowForm(true)}
-                    className="px-4 py-2 rounded-lg text-[12px] font-semibold text-white"
-                    style={{ background: "linear-gradient(135deg, #1f6feb, #7c3aed)" }}
-                >
-                    + Create User
-                </button>
-            </div>
-
-            {/* Create User Form */}
-            {showForm && (
-                <div className="rounded-xl border border-[#21262d] bg-[#161b22] p-5 mb-4">
-                    <h3 className="text-[14px] font-semibold text-[#e6edf3] mb-4">Create New User</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                        <div>
-                            <label className="text-[11px] text-[#8b949e] block mb-1">Full Name *</label>
-                            <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Team member name" className="w-full h-9 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] text-[12px] text-[#e6edf3] placeholder:text-[#484f58] focus:outline-none focus:border-[#58a6ff]/50" />
-                        </div>
-                        <div>
-                            <label className="text-[11px] text-[#8b949e] block mb-1">Email *</label>
-                            <input value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder="user@company.com" className="w-full h-9 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] text-[12px] text-[#e6edf3] placeholder:text-[#484f58] focus:outline-none focus:border-[#58a6ff]/50" />
-                        </div>
-                        <div>
-                            <label className="text-[11px] text-[#8b949e] block mb-1">Phone</label>
-                            <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="+91 98765 43210" className="w-full h-9 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] text-[12px] text-[#e6edf3] placeholder:text-[#484f58] focus:outline-none focus:border-[#58a6ff]/50" />
-                        </div>
-                        <div>
-                            <label className="text-[11px] text-[#8b949e] block mb-1">Role</label>
-                            <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))} className="w-full h-9 px-3 rounded-lg bg-[#0d1117] border border-[#30363d] text-[12px] text-[#e6edf3] focus:outline-none focus:border-[#58a6ff]/50">
-                                <option value="Viewer">Viewer (read-only)</option>
-                                <option value="Operator">Operator (view + execute)</option>
-                                <option value="Manager">Manager (view + execute + configure)</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="mb-4">
-                        <label className="text-[11px] text-[#8b949e] block mb-1.5">Permissions</label>
-                        <div className="flex flex-wrap gap-2">
-                            {["view", "execute-remediation", "manage-integrations", "manage-autoscaling", "view-costs", "manage-alerts"].map(p => (
-                                <label key={p} className="flex items-center gap-1.5 text-[11px] text-[#e6edf3] cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={form.permissions.includes(p)}
-                                        onChange={e => {
-                                            if (e.target.checked) setForm(f => ({ ...f, permissions: [...f.permissions, p] }));
-                                            else setForm(f => ({ ...f, permissions: f.permissions.filter(x => x !== p) }));
-                                        }}
-                                        className="w-3 h-3 rounded border-[#30363d]"
-                                    />
-                                    {p}
-                                </label>
-                            ))}
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <button onClick={createUser} disabled={!form.name || !form.email} className="px-4 py-2 rounded-lg text-[11px] font-semibold text-white disabled:opacity-40" style={{ background: "linear-gradient(135deg, #1f6feb, #7c3aed)" }}>
-                            Create User & Generate Link
-                        </button>
-                        <button onClick={() => setShowForm(false)} className="px-4 py-2 rounded-lg text-[11px] text-[#8b949e] border border-[#30363d] hover:text-[#e6edf3]">Cancel</button>
-                    </div>
-                </div>
-            )}
-
-            {/* Users Table */}
-            <div className="rounded-xl border border-[#21262d] bg-[#161b22] p-4">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3] mb-3">Team Members ({users.length})</h3>
-                {users.length === 0 ? (
-                    <div className="py-8 text-center">
-                        <p className="text-[12px] text-[#8b949e]">No team members yet. Click &quot;Create User&quot; to add your first team member.</p>
-                    </div>
-                ) : (
-                    <div className="space-y-2">
-                        {users.map(u => (
-                            <div key={u.id} className="flex items-center gap-3 p-3 rounded-lg bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors">
-                                <div className="w-8 h-8 rounded-full bg-[#21262d] border border-[#30363d] flex items-center justify-center">
-                                    <span className="text-[11px] text-[#8b949e] font-bold">{u.name.charAt(0).toUpperCase()}</span>
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-[12px] font-semibold text-[#e6edf3]">{u.name}</p>
-                                    <p className="text-[10px] text-[#8b949e]">{u.email} · {u.role}</p>
-                                </div>
-                                <div className="text-right shrink-0">
-                                    <p className="text-[9px] text-[#8b949e]">Access Link:</p>
-                                    <code className="text-[9px] text-[#58a6ff] font-mono break-all">{getAccessLink(u.token)}</code>
-                                </div>
-                                <button
-                                    onClick={() => { navigator.clipboard.writeText(getAccessLink(u.token)); }}
-                                    className="px-2 py-1 rounded text-[9px] text-[#8b949e] border border-[#30363d] hover:text-[#e6edf3] hover:border-[#484f58] shrink-0"
-                                >
-                                    Copy Link
-                                </button>
-                                <button
-                                    onClick={() => deleteUser(u.id)}
-                                    className="px-2 py-1 rounded text-[9px] text-[#f85149] border border-[#f85149]/30 hover:bg-[#f85149]/10 shrink-0"
-                                >
-                                    Delete
-                                </button>
-                            </div>
-                        ))}
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">Administrator</span>
                     </div>
                 )}
+
+                <div className="flex items-center justify-between">
+                    <div>
+                        <h2 className="page-heading">Users</h2>
+                        <p className="mt-0.5 text-xs text-slate-500">Create team members. Each gets a one-time link to set their password.</p>
+                    </div>
+                    <button onClick={() => { setShowForm(true); setError(""); }} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700">
+                        + Create User
+                    </button>
+                </div>
+
+                {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+
+                {issued && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4" role="status">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="text-xs font-semibold text-slate-900">Access link for {issued.name}</p>
+                                <p className="mt-0.5 text-xs text-slate-600">Copy it now. For security it is shown only once and works one time.</p>
+                                <code className="mt-2 block break-all font-mono text-xs text-indigo-700">{issued.link}</code>
+                            </div>
+                            <div className="flex shrink-0 gap-2">
+                                <button onClick={() => copy(issued.link)} className="rounded-md border border-indigo-200 bg-white px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50">{copied ? "Copied" : "Copy link"}</button>
+                                <button onClick={() => setIssued(null)} aria-label="Dismiss" className="rounded-md px-2 py-1 text-xs text-slate-500 hover:text-slate-800">Done</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {showForm && (
+                    <div className="rounded-xl border border-border bg-white p-5 shadow-card">
+                        <h3 className="mb-4 text-[14px] font-semibold text-slate-900">Create New User</h3>
+                        <div className="mb-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <label className="block"><span className="mb-1 block text-xs text-slate-500">Full Name *</span>
+                                <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Team member name" className={inputCls} /></label>
+                            <label className="block"><span className="mb-1 block text-xs text-slate-500">Email *</span>
+                                <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} placeholder="user@company.com" className={inputCls} /></label>
+                            <label className="block"><span className="mb-1 block text-xs text-slate-500">Phone</span>
+                                <input value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="+91 98765 43210" className={inputCls} /></label>
+                            <label className="block"><span className="mb-1 block text-xs text-slate-500">Role</span>
+                                <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))} className={inputCls}>
+                                    <option value="Viewer">Viewer (read-only)</option>
+                                    <option value="Operator">Operator (view + execute)</option>
+                                    <option value="Manager">Manager (view + execute + configure)</option>
+                                </select></label>
+                        </div>
+                        <fieldset className="mb-4">
+                            <legend className="mb-1.5 block text-xs text-slate-500">Permissions</legend>
+                            <div className="flex flex-wrap gap-3">
+                                {PERMISSIONS.map(p => (
+                                    <label key={p} className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-800">
+                                        <input
+                                            type="checkbox"
+                                            checked={form.permissions.includes(p)}
+                                            disabled={p === "view"}
+                                            onChange={e => setForm(f => ({ ...f, permissions: e.target.checked ? [...f.permissions, p] : f.permissions.filter(x => x !== p) }))}
+                                            className="h-3 w-3 rounded border-slate-300"
+                                        />
+                                        {p}
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+                        <div className="flex items-center gap-3">
+                            <button onClick={handleCreate} disabled={!form.name || !form.email || saving} className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-40">
+                                {saving ? "Creating..." : "Create User & Generate Link"}
+                            </button>
+                            <button onClick={() => setShowForm(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-xs text-slate-600 hover:text-slate-900">Cancel</button>
+                        </div>
+                    </div>
+                )}
+
+                {users.some(u => u.pending) && (
+                    <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4" aria-labelledby="pending-title">
+                        <h3 id="pending-title" className="text-xs font-semibold text-slate-900">Waiting for approval ({users.filter(u => u.pending).length})</h3>
+                        <p className="mb-3 mt-0.5 text-xs text-slate-600">These people signed up themselves. They can&apos;t sign in until you approve them. Pick the access they need.</p>
+                        <ul className="space-y-2">
+                            {users.filter(u => u.pending).map(u => (
+                                <li key={u.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-white p-3">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-semibold text-slate-900">{u.name}</p>
+                                        <p className="text-xs text-slate-500">{[u.email, u.job_title, u.company].filter(Boolean).join(" · ")}</p>
+                                    </div>
+                                    <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                                        Access
+                                        <select value={approveRole[u.id] || "Viewer"} onChange={e => setApproveRole(r => ({ ...r, [u.id]: e.target.value as "Viewer" | "Operator" | "Manager" }))}
+                                            className="h-7 rounded-md border border-slate-300 bg-white px-1.5 text-xs text-slate-900">
+                                            <option value="Viewer">Viewer (read-only)</option>
+                                            <option value="Operator">Operator</option>
+                                            <option value="Manager">Manager</option>
+                                        </select>
+                                    </label>
+                                    <button onClick={() => handleApprove(u)} className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">Approve</button>
+                                    <button onClick={() => handleDelete(u)} className="rounded-md border border-red-200 px-3 py-1.5 text-xs text-red-600 hover:bg-red-50">Reject</button>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
+
+                <div className="rounded-xl border border-border bg-white p-4 shadow-card">
+                    <h3 className="mb-3 text-xs font-semibold text-slate-900">Team Members ({users.filter(u => !u.pending).length})</h3>
+                    {loading ? (
+                        <p className="py-8 text-center text-xs text-slate-500">Loading team members...</p>
+                    ) : users.filter(u => !u.pending).length === 0 ? (
+                        <p className="py-8 text-center text-xs text-slate-500">No team members yet. Click &quot;Create User&quot; to add your first team member.</p>
+                    ) : (
+                        <ul className="space-y-2">
+                            {users.filter(u => !u.pending).map(u => (
+                                <li key={u.id} className="flex items-center gap-3 rounded-lg border border-border bg-slate-50 p-3 transition-colors hover:border-slate-300">
+                                    <div className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-slate-100">
+                                        <span className="text-xs font-bold text-slate-600">{u.name.charAt(0).toUpperCase()}</span>
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-xs font-semibold text-slate-900">{u.name}</p>
+                                        <p className="text-xs text-slate-500">{[u.email, u.role, u.job_title].filter(Boolean).join(" · ")}</p>
+                                    </div>
+                                    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${u.activated ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+                                        {u.activated ? "Active" : "Invite pending"}
+                                    </span>
+                                    <span className="hidden shrink-0 font-mono text-xs text-slate-500 md:block">
+                                        {u.last_login ? `Last login ${new Date(u.last_login).toLocaleString()}` : "Never signed in"}
+                                    </span>
+                                    {!u.activated && (
+                                        <button onClick={() => handleRegenerate(u)} className="shrink-0 rounded border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:border-slate-400 hover:text-slate-900">
+                                            New link
+                                        </button>
+                                    )}
+                                    <button onClick={() => handleDelete(u)} className="shrink-0 rounded border border-red-200 px-2 py-1 text-xs text-red-600 hover:bg-red-50">
+                                        Delete
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </div>
             </div>
         </div>
     );

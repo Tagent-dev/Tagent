@@ -14,8 +14,11 @@ interface Anomaly {
     color: string;
 }
 
+type LoadState = "loading" | "ready" | "error";
+
 export function CostAnomalyDetection() {
     const [anomalies, setAnomalies] = useState<Anomaly[]>([]);
+    const [loadState, setLoadState] = useState<LoadState>("loading");
 
     useEffect(() => {
         const load = () => {
@@ -36,12 +39,13 @@ export function CostAnomalyDetection() {
                             rootCause: `High resource usage in ${item.basis}`,
                             confidence: 95 - i * 2,
                             cost: item.estimate.startsWith("$") ? item.estimate : `$${item.estimate}`,
-                            color: est > 1000 ? "#f85149" : "#f0883e",
+                            color: est > 1000 ? "#dc2626" : "#d97706",
                         };
                     });
                     setAnomalies(mapped);
+                    setLoadState("ready");
                 })
-                .catch(() => null);
+                .catch(() => setLoadState("error"));
         };
         load();
         const id = setInterval(load, 15000);
@@ -49,40 +53,64 @@ export function CostAnomalyDetection() {
     }, []);
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3]">Cost Anomaly Detection</h3>
-                <button className="text-[10px] text-[#58a6ff]">View all</button>
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5" aria-labelledby="cost-anomaly-title">
+            <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                    <h3 id="cost-anomaly-title" className="text-sm font-semibold text-slate-900">Cost Anomaly Detection</h3>
+                    <p className="mt-0.5 text-xs text-slate-500">Highest-impact changes across tracked workloads</p>
+                </div>
+                <button className="shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                    View all
+                </button>
             </div>
-            <div className="space-y-2.5">
-                {anomalies.length === 0 && (
-                    <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2.5">
-                        <p className="text-[11px] text-[#8b949e]">Loading anomaly data…</p>
+
+            <div className="space-y-3">
+                {loadState === "loading" && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4" role="status">
+                        <div className="flex items-center gap-3">
+                            <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-indigo-500" aria-hidden="true" />
+                            <div>
+                                <p className="text-xs font-medium text-slate-700">Loading anomaly data</p>
+                                <p className="mt-0.5 text-xs text-slate-500">Reviewing recent cost changes…</p>
+                            </div>
+                        </div>
+                    </div>
+                )}
+                {loadState === "error" && anomalies.length === 0 && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 p-4" role="alert">
+                        <p className="text-xs font-semibold text-red-700">Anomaly data is temporarily unavailable</p>
+                        <p className="mt-1 text-xs text-red-600">The next automatic refresh will retry the request.</p>
+                    </div>
+                )}
+                {loadState === "ready" && anomalies.length === 0 && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-center">
+                        <p className="text-xs font-semibold text-slate-700">No cost anomalies found</p>
+                        <p className="mt-1 text-xs text-slate-500">Tracked workloads will appear here when cost data is available.</p>
                     </div>
                 )}
                 {anomalies.map((a, i) => (
-                    <div key={i} className="rounded-md bg-[#0d1117] border border-[#21262d] p-2.5">
-                        <div className="flex items-start justify-between gap-2 mb-1.5">
-                            <div className="flex items-start gap-2">
-                                <span className="w-2 h-2 rounded-full mt-1 shrink-0" style={{ background: a.color, boxShadow: `0 0 4px ${a.color}` }} />
-                                <div>
-                                    <p className="text-[11px] font-semibold text-[#e6edf3]">{a.title}</p>
-                                    <p className="text-[10px] text-[#8b949e]">{a.sub}</p>
+                    <article key={i} className="rounded-lg border border-slate-200 bg-white p-3.5 transition-colors hover:border-slate-300">
+                        <div className="mb-2.5 flex items-start justify-between gap-3">
+                            <div className="flex min-w-0 items-start gap-2.5">
+                                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-slate-100" style={{ background: a.color }} aria-hidden="true" />
+                                <div className="min-w-0">
+                                    <p className="text-xs font-semibold leading-5 text-slate-900">{a.title}</p>
+                                    <p className="truncate text-xs text-slate-500">{a.sub}</p>
                                 </div>
                             </div>
-                            <div className="text-right shrink-0">
-                                <p className="text-[14px] font-bold text-[#e6edf3] font-mono">{a.cost}</p>
-                                <p className="text-[9px] text-[#8b949e] font-mono">Impact</p>
+                            <div className="shrink-0 text-right">
+                                <p className="font-mono text-base font-semibold leading-none text-slate-900">{a.cost}</p>
+                                <p className="mt-1 text-xs font-medium uppercase tracking-wide text-slate-500">Impact</p>
                             </div>
                         </div>
-                        <div className="flex items-center justify-between text-[10px]">
-                            <span style={{ color: a.color }} className="font-semibold">{a.change} <span className="text-[#8b949e] font-normal">{a.period}</span></span>
-                            <span className="text-[#8b949e]">{a.confidence}% <span className="text-[#6e7681]">Confidence</span></span>
+                        <div className="flex flex-col gap-1.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                            <span className="font-semibold" style={{ color: a.color }}>{a.change} <span className="font-normal text-slate-500">{a.period}</span></span>
+                            <span className="text-slate-600"><span className="font-mono font-medium text-slate-900">{a.confidence}%</span> confidence</span>
                         </div>
-                        <p className="text-[10px] text-[#8b949e] mt-1.5 border-t border-[#21262d] pt-1.5">Root cause: <span className="text-[#e6edf3]">{a.rootCause}</span></p>
-                    </div>
+                        <p className="mt-2.5 border-t border-slate-200 pt-2.5 text-xs leading-5 text-slate-500">Root cause: <span className="font-medium text-slate-700">{a.rootCause}</span></p>
+                    </article>
                 ))}
             </div>
-        </div>
+        </section>
     );
 }

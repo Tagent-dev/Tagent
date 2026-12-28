@@ -1,0 +1,144 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "11939640448649798901"
+    }
+  },
+  "parameters": {
+    "tagentPrincipalId": {
+      "type": "string",
+      "metadata": {
+        "description": "Object ID of Tagent's Microsoft Entra identity (AKS workload identity / managed identity)."
+      }
+    },
+    "tagentPrincipalType": {
+      "type": "string",
+      "defaultValue": "ServicePrincipal",
+      "allowedValues": [
+        "ServicePrincipal",
+        "User"
+      ],
+      "metadata": {
+        "description": "ServicePrincipal for workload identity. User only for local testing with az login."
+      }
+    },
+    "allowTagentDelete": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Let Tagent delete this resource group from the UI (Contributor on this group only)."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "modelName": {
+      "type": "string",
+      "defaultValue": "gpt-5.4-mini"
+    },
+    "modelVersion": {
+      "type": "string",
+      "defaultValue": "2026-03-17"
+    },
+    "deploymentName": {
+      "type": "string",
+      "defaultValue": "gpt-5.4-mini"
+    },
+    "capacity": {
+      "type": "int",
+      "defaultValue": 10,
+      "minValue": 1,
+      "metadata": {
+        "description": "Thousands of tokens per minute for the deployment."
+      }
+    }
+  },
+  "variables": {
+    "accountName": "[format('tagent-aoai-{0}', uniqueString(resourceGroup().id))]",
+    "openAIUserRoleId": "5e0bd9bd-7b93-4f28-af87-19fc36ad61bd",
+    "contributorRoleId": "b24988ac-6180-42a0-ab88-20f7382dd24c"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-10-01",
+      "name": "[variables('accountName')]",
+      "location": "[parameters('location')]",
+      "kind": "OpenAI",
+      "sku": {
+        "name": "S0"
+      },
+      "tags": {
+        "managed-by": "tagent"
+      },
+      "properties": {
+        "customSubDomainName": "[variables('accountName')]",
+        "disableLocalAuth": true,
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/deployments",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}/{1}', variables('accountName'), parameters('deploymentName'))]",
+      "sku": {
+        "name": "GlobalStandard",
+        "capacity": "[parameters('capacity')]"
+      },
+      "properties": {
+        "model": {
+          "format": "OpenAI",
+          "name": "[parameters('modelName')]",
+          "version": "[parameters('modelVersion')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts', variables('accountName'))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', variables('accountName'))]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', variables('accountName')), parameters('tagentPrincipalId'), variables('openAIUserRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('openAIUserRoleId'))]",
+        "principalId": "[parameters('tagentPrincipalId')]",
+        "principalType": "[parameters('tagentPrincipalType')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts', variables('accountName'))]"
+      ]
+    },
+    {
+      "condition": "[parameters('allowTagentDelete')]",
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "name": "[guid(resourceGroup().id, parameters('tagentPrincipalId'), variables('contributorRoleId'))]",
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('contributorRoleId'))]",
+        "principalId": "[parameters('tagentPrincipalId')]",
+        "principalType": "[parameters('tagentPrincipalType')]"
+      }
+    }
+  ],
+  "outputs": {
+    "endpoint": {
+      "type": "string",
+      "value": "[format('https://{0}.openai.azure.com/openai/v1/', variables('accountName'))]"
+    },
+    "deploymentName": {
+      "type": "string",
+      "value": "[parameters('deploymentName')]"
+    },
+    "accountName": {
+      "type": "string",
+      "value": "[variables('accountName')]"
+    }
+  }
+}

@@ -57,29 +57,29 @@ export function InfrastructureStatusBar() {
     const isHealthy = alertCount === 0 && readyNodes === totalNodes;
 
     return (
-        <div className="rounded-[10px] border border-[#21262d] bg-[#161b22] px-4 py-2.5 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-border bg-white px-4 py-3 text-xs shadow-card">
             <div className="flex items-center gap-2">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={isHealthy ? "#3fb950" : "#f0883e"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={isHealthy ? "#059669" : "#d97706"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
                 </svg>
-                <span className="text-[#8b949e]">Infrastructure Pulse</span>
-                <span className={`inline-flex items-center gap-1 font-semibold ${isHealthy ? "text-[#3fb950]" : "text-[#f0883e]"}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${isHealthy ? "bg-[#3fb950]" : "bg-[#f0883e]"}`} style={{ boxShadow: `0 0 4px ${isHealthy ? "#3fb950" : "#f0883e"}`, animation: "wi-pulse 2s infinite" }} />
+                <span className="font-medium text-slate-500">Infrastructure Pulse</span>
+                <span className={`inline-flex items-center gap-1 font-semibold ${isHealthy ? "text-emerald-600" : "text-amber-600"}`}>
+                    <span className={`h-1.5 w-1.5 rounded-full ${isHealthy ? "bg-emerald-500" : "bg-amber-500"}`} />
                     {isHealthy ? "Live" : "Degraded"}
                 </span>
             </div>
-            <Stat icon="server" iconColor="#58a6ff" value={String(totalNodesOnline)} label="Nodes Online" />
-            <Stat icon="layers" iconColor="#a371f7" value={String(workloadsRunning)} label="Workloads Running" />
-            <Stat icon="memory" iconColor="#22d3ee" value={totalMemoryStr} label="Total Memory" />
-            <Stat icon="storage" iconColor="#3fb950" value={`${storageStr} pods max`} label="Pod Capacity" />
-            <Stat icon="network" iconColor="#58a6ff" value={alertCount > 0 ? `${alertCount} alerts` : "0 alerts"} label="Active Alerts" />
-            <div className="flex items-center gap-2 ml-auto">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={parseFloat(slaPercent) >= 99 ? "#3fb950" : "#f0883e"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <Stat icon="server" iconColor="#2563eb" value={String(totalNodesOnline)} label="Nodes Online" />
+            <Stat icon="layers" iconColor="#2861d5" value={String(workloadsRunning)} label="Workloads Running" />
+            <Stat icon="memory" iconColor="#0284c7" value={totalMemoryStr} label="Total Memory" />
+            <Stat icon="storage" iconColor="#059669" value={`${storageStr} pods max`} label="Pod Capacity" />
+            <Stat icon="network" iconColor="#2563eb" value={alertCount > 0 ? `${alertCount} alerts` : "0 alerts"} label="Active Alerts" />
+            <div className="flex items-center gap-2 sm:ml-auto">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={parseFloat(slaPercent) >= 99 ? "#059669" : "#d97706"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                     <polyline points="9 12 11 14 15 10" />
                 </svg>
-                <span className={`font-mono font-bold ${parseFloat(slaPercent) >= 99 ? "text-[#3fb950]" : "text-[#f0883e]"}`}>{slaPercent}%</span>
-                <span className="text-[#8b949e]">Node Health</span>
+                <span className={`font-mono font-bold ${parseFloat(slaPercent) >= 99 ? "text-emerald-600" : "text-amber-600"}`}>{slaPercent}%</span>
+                <span className="text-slate-500">Node Health</span>
             </div>
         </div>
     );
@@ -87,10 +87,10 @@ export function InfrastructureStatusBar() {
 
 function Stat({ icon, iconColor, value, label }: { icon: string; iconColor: string; value: string; label: string }) {
     return (
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 whitespace-nowrap">
             <StatIcon icon={icon} color={iconColor} />
-            <span className="font-bold text-[#e6edf3] font-mono">{value}</span>
-            <span className="text-[#8b949e]">{label}</span>
+            <span className="font-mono font-bold text-slate-900">{value}</span>
+            <span className="text-slate-500">{label}</span>
         </div>
     );
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/tagent-ai/tagent/backend/services/remediation/internal/actions"
+	"github.com/tagent-ai/tagent/backend/services/remediation/internal/approvals"
 	"github.com/tagent-ai/tagent/backend/services/remediation/internal/guardian"
 )
 
@@ -30,16 +33,41 @@ type ActionRequest struct {
 	Target    string `json:"target" binding:"required"`
 	DryRun    bool   `json:"dry_run"`
 	Reason    string `json:"reason,omitempty"`
+	// Replicas is the desired count for scale-deployment (default: current + 1).
+	Replicas *int32 `json:"replicas,omitempty"`
+	// Force allows guarded cases: bare pods, scaling to zero, the last node.
+	Force      bool   `json:"force,omitempty"`
+	Confidence int    `json:"confidence,omitempty"`
+	IncidentID string `json:"incident_id,omitempty"`
+}
+
+type SafetyPolicy struct {
+	Mode                  string   `json:"mode"`
+	KillSwitch            bool     `json:"kill_switch"`
+	ConfidenceThreshold   int      `json:"confidence_threshold"`
+	MaxActionsPerIncident int      `json:"max_actions_per_incident"`
+	ProtectedNamespaces   []string `json:"protected_namespaces"`
+	MaintenanceWindow     struct {
+		Enabled  bool   `json:"enabled"`
+		Start    string `json:"start"`
+		End      string `json:"end"`
+		Timezone string `json:"timezone"`
+	} `json:"maintenance_window"`
+	AutoRollback     bool              `json:"auto_rollback"`
+	ActionRules      map[string]string `json:"action_rules"`
+	UpdatedAt        string            `json:"updated_at,omitempty"`
+	StorageAvailable bool              `json:"storage_available,omitempty"`
 }
 
 type ActionResult struct {
-	Action    string `json:"action"`
-	Target    string `json:"target"`
-	Status    string `json:"status"`
-	Message   string `json:"message"`
-	Timestamp string `json:"timestamp"`
-	DryRun    bool   `json:"dry_run"`
-	Reason    string `json:"reason,omitempty"`
+	Action     string `json:"action"`
+	Target     string `json:"target"`
+	Status     string `json:"status"`
+	Message    string `json:"message"`
+	Timestamp  string `json:"timestamp"`
+	DryRun     bool   `json:"dry_run"`
+	Reason     string `json:"reason,omitempty"`
+	IncidentID string `json:"incident_id,omitempty"`
 }
 
 type GuardianConfig struct {
@@ -86,10 +114,12 @@ var (
 	store          *Store
 	publisher      *events.Publisher
 	guardianConfig GuardianConfig
+	safetyPolicy   SafetyPolicy
 	history        []ActionResult
 	guardianRuns   []GuardianRun
 	reports        []GuardianReport
 	stateMu        sync.RWMutex
+	approvalQueue  = approvals.New(time.Hour, 200)
 )
 
 func main() {
@@ -100,6 +130,15 @@ func main() {
 	realClient := mustK8sClient()
 	client = realClient
 	store = initStore(context.Background(), envOr("DATABASE_URL", ""))
+	if store != nil {
+		approvalQueue.SetPersister(approvalStore{store}) // pending approvals survive a restart
+	}
+	safetyPolicy = defaultSafetyPolicy()
+	if store != nil {
+		if saved, err := store.LoadSafetyPolicy(context.Background()); err == nil && saved != nil {
+			safetyPolicy = *saved
+		}
+	}
 
 	// Init Kafka event publisher
 	publisher = events.NewPublisher("remediation")
@@ -143,6 +182,11 @@ func main() {
 	router.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
 	router.POST("/execute", executeAction)
+	router.GET("/policy", getSafetyPolicy)
+	router.PUT("/policy", putSafetyPolicy)
+	router.GET("/approvals", listApprovals)
+	router.POST("/approvals/:id/approve", approveRequest)
+	router.POST("/approvals/:id/reject", rejectRequest)
 
 	router.GET("/history", func(c *gin.Context) {
 		items := listHistory(c.Request.Context())
@@ -355,10 +399,101 @@ func main() {
 	}
 }
 
+func defaultSafetyPolicy() SafetyPolicy {
+	return SafetyPolicy{Mode: "observer", ConfidenceThreshold: 85, MaxActionsPerIncident: 2, ProtectedNamespaces: []string{"kube-system", "kube-public", "kube-node-lease", "production-data"}, AutoRollback: true,
+		ActionRules: map[string]string{"read-pod-logs": "allowed", "investigate-incidents": "allowed", "restart-pod": "allowed", "scale-deployment": "bounded", "rollback-deployment": "approval-required", "modify-network-policy": "approval-required", "delete-database": "blocked", "delete-production-namespace": "blocked", "access-secrets": "blocked"}}
+}
+
+func getSafetyPolicy(c *gin.Context) {
+	stateMu.RLock()
+	policy := safetyPolicy
+	stateMu.RUnlock()
+	policy.StorageAvailable = store != nil
+	c.JSON(http.StatusOK, policy)
+}
+
+func putSafetyPolicy(c *gin.Context) {
+	var next SafetyPolicy
+	if err := c.ShouldBindJSON(&next); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if next.Mode != "observer" && next.Mode != "approval-required" && next.Mode != "autonomous" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "mode must be observer, approval-required, or autonomous"})
+		return
+	}
+	if next.ConfidenceThreshold < 50 || next.ConfidenceThreshold > 100 || next.MaxActionsPerIncident < 1 || next.MaxActionsPerIncident > 20 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "confidence threshold or action limit is outside the supported range"})
+		return
+	}
+	if next.ActionRules == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "action_rules is required"})
+		return
+	}
+	for _, decision := range next.ActionRules {
+		if decision != "allowed" && decision != "bounded" && decision != "approval-required" && decision != "blocked" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid action decision"})
+			return
+		}
+	}
+	next.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if store != nil {
+		if err := store.SaveSafetyPolicy(c.Request.Context(), next); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not persist safety policy"})
+			return
+		}
+	}
+	next.StorageAvailable = store != nil
+	stateMu.Lock()
+	safetyPolicy = next
+	stateMu.Unlock()
+	c.JSON(http.StatusOK, next)
+}
+
 func executeAction(c *gin.Context) {
 	var req ActionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	stateMu.RLock()
+	policy := safetyPolicy
+	stateMu.RUnlock()
+	decision := policy.ActionRules[req.Action]
+	if policy.KillSwitch && !req.DryRun {
+		c.JSON(http.StatusForbidden, ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, Status: "blocked", Message: "Emergency kill switch is active; new remediation is paused.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason})
+		return
+	}
+	for _, namespace := range policy.ProtectedNamespaces {
+		if namespace == req.Namespace && !req.DryRun {
+			c.JSON(http.StatusForbidden, ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, Status: "blocked", Message: "Target namespace is protected by safety policy.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason})
+			return
+		}
+	}
+	if decision == "blocked" || decision == "" {
+		c.JSON(http.StatusForbidden, ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, Status: "blocked", Message: "Action is blocked or not permitted by safety policy.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason})
+		return
+	}
+	if req.IncidentID != "" {
+		count := 0
+		for _, item := range listHistory(c.Request.Context()) {
+			if item.IncidentID == req.IncidentID && !item.DryRun && item.Status != "rejected" {
+				count++
+			}
+		}
+		if count >= policy.MaxActionsPerIncident {
+			c.JSON(http.StatusForbidden, ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, IncidentID: req.IncidentID, Status: "blocked", Message: "The configured action limit for this incident has been reached.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason})
+			return
+		}
+	}
+	if policy.MaintenanceWindow.Enabled && !req.DryRun && !insideMaintenanceWindow(policy.MaintenanceWindow.Start, policy.MaintenanceWindow.End, policy.MaintenanceWindow.Timezone, time.Now()) {
+		c.JSON(http.StatusForbidden, ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, Status: "blocked", Message: "Remediation is outside the configured maintenance window.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason})
+		return
+	}
+	if policy.Mode == "observer" && !req.DryRun {
+		result := ActionResult{Action: req.Action, Target: req.Namespace + "/" + req.Target, IncidentID: req.IncidentID, Status: "recommended", Message: "Observer mode records the recommendation and does not execute changes.", Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason}
+		recordAction(c.Request.Context(), result)
+		c.JSON(http.StatusAccepted, result)
 		return
 	}
 
@@ -377,9 +512,123 @@ func executeAction(c *gin.Context) {
 		return
 	}
 
+	if (mode == "approval-required" || policy.Mode == "approval-required" || decision == "approval-required" || req.Confidence < policy.ConfidenceThreshold) && !req.DryRun {
+		item := approvalQueue.Submit(approvals.Request{
+			Action: req.Action, Namespace: req.Namespace, Target: req.Target,
+			Reason: req.Reason, Replicas: req.Replicas, Force: req.Force, IncidentID: req.IncidentID,
+		}, requestUser(c))
+		recordAction(c.Request.Context(), ActionResult{
+			Action: req.Action, Target: req.Namespace + "/" + req.Target, IncidentID: req.IncidentID, Status: "pending-approval",
+			Message:   "Waiting for approval (" + item.ID + ")",
+			Timestamp: time.Now().UTC().Format(time.RFC3339), Reason: req.Reason,
+		})
+		c.JSON(http.StatusAccepted, gin.H{"status": "pending-approval", "approval": item,
+			"message": "This action needs approval from another person before it runs."})
+		return
+	}
+
 	result := performAction(c.Request.Context(), req)
+	result.IncidentID = req.IncidentID
 	recordAction(c.Request.Context(), result)
 	c.JSON(200, result)
+}
+
+// requestUser is who the gateway says is calling. The gateway sets this header
+// from the verified session and never copies it from the client. Direct calls
+// to this service (no gateway) have no identity, so self-approval cannot be
+// detected for them.
+func requestUser(c *gin.Context) string { return strings.TrimSpace(c.GetHeader("X-Tagent-User")) }
+
+func insideMaintenanceWindow(start, end, timezone string, now time.Time) bool {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	parse := func(value string) (int, int, bool) {
+		t, err := time.Parse("15:04", value)
+		return t.Hour(), t.Minute(), err == nil
+	}
+	sh, sm, sok := parse(start)
+	eh, em, eok := parse(end)
+	if !sok || !eok {
+		return false
+	}
+	current := now.In(loc).Hour()*60 + now.In(loc).Minute()
+	from, to := sh*60+sm, eh*60+em
+	if from == to {
+		return true
+	}
+	if from < to {
+		return current >= from && current <= to
+	}
+	return current >= from || current <= to
+}
+
+func listApprovals(c *gin.Context) {
+	items := approvalQueue.List(c.Query("status"))
+	c.JSON(http.StatusOK, gin.H{"approvals": items, "total": len(items)})
+}
+
+func approveRequest(c *gin.Context) {
+	item, err := approvalQueue.Approve(c.Param("id"), requestUser(c))
+	if err != nil {
+		c.JSON(approvalStatus(err), gin.H{"error": err.Error(), "approval": item})
+		return
+	}
+	r := item.Request
+	stateMu.RLock()
+	policy := safetyPolicy
+	stateMu.RUnlock()
+	decision := policy.ActionRules[r.Action]
+	if policy.KillSwitch || decision == "blocked" || decision == "" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Current safety policy no longer permits this action; approval cannot execute it.", "approval": item})
+		return
+	}
+	for _, namespace := range policy.ProtectedNamespaces {
+		if namespace == r.Namespace {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Current safety policy protects this namespace.", "approval": item})
+			return
+		}
+	}
+	if policy.MaintenanceWindow.Enabled && !insideMaintenanceWindow(policy.MaintenanceWindow.Start, policy.MaintenanceWindow.End, policy.MaintenanceWindow.Timezone, time.Now()) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Approval is outside the configured maintenance window.", "approval": item})
+		return
+	}
+	result := performAction(c.Request.Context(), ActionRequest{
+		Action: r.Action, Namespace: r.Namespace, Target: r.Target,
+		Reason: "approved by " + item.DecidedBy + ": " + r.Reason, Replicas: r.Replicas, Force: r.Force, IncidentID: r.IncidentID,
+	})
+	result.IncidentID = r.IncidentID
+	recordAction(c.Request.Context(), result)
+	c.JSON(http.StatusOK, gin.H{"approval": item, "result": result})
+}
+
+func rejectRequest(c *gin.Context) {
+	var body struct {
+		Note string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	item, err := approvalQueue.Reject(c.Param("id"), requestUser(c), body.Note)
+	if err != nil {
+		c.JSON(approvalStatus(err), gin.H{"error": err.Error(), "approval": item})
+		return
+	}
+	recordAction(c.Request.Context(), ActionResult{
+		Action: item.Request.Action, Target: item.Request.Namespace + "/" + item.Request.Target, Status: "rejected",
+		Message: "Rejected by " + item.DecidedBy + ". " + body.Note, Timestamp: time.Now().UTC().Format(time.RFC3339),
+	})
+	c.JSON(http.StatusOK, gin.H{"approval": item})
+}
+
+func approvalStatus(err error) int {
+	switch {
+	case errors.Is(err, approvals.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, approvals.ErrSelfApproval):
+		return http.StatusForbidden
+	default:
+		return http.StatusConflict
+	}
 }
 
 func performAction(ctx context.Context, req ActionRequest) ActionResult {
@@ -390,47 +639,25 @@ func performAction(ctx context.Context, req ActionRequest) ActionResult {
 		DryRun:    req.DryRun,
 		Reason:    req.Reason,
 	}
-
-	if req.DryRun {
-		result.Status = "dry-run"
-		result.Message = "Would execute: " + req.Action + " on " + req.Target
-		return result
+	if isNodeAction(req.Action) {
+		result.Target = req.Target
 	}
 
-	switch req.Action {
-	case "restart-pod":
-		err := client.CoreV1().Pods(req.Namespace).Delete(ctx, req.Target, metav1.DeleteOptions{})
-		if err != nil {
-			result.Status = "failed"
-			result.Message = err.Error()
-		} else {
-			result.Status = "success"
-			result.Message = "Pod deleted (will be recreated by controller)"
-		}
+	exec := &actions.Executor{Client: client, Protected: protectedNamespaces(guardianConfig.ProtectedNamespace)}
+	out := exec.Run(ctx, actions.Request{
+		Action: req.Action, Namespace: req.Namespace, Target: req.Target, Replicas: req.Replicas, Force: req.Force,
+	}, req.DryRun)
 
-	case "scale-deployment":
-		dep, err := client.AppsV1().Deployments(req.Namespace).Get(ctx, req.Target, metav1.GetOptions{})
-		if err != nil {
-			result.Status = "failed"
-			result.Message = err.Error()
-		} else {
-			replicas := *dep.Spec.Replicas + 1
-			dep.Spec.Replicas = &replicas
-			_, err = client.AppsV1().Deployments(req.Namespace).Update(ctx, dep, metav1.UpdateOptions{})
-			if err != nil {
-				result.Status = "failed"
-				result.Message = err.Error()
-			} else {
-				result.Status = "success"
-				result.Message = fmt.Sprintf("Scaled to %d replicas", replicas)
-			}
-		}
-
-	default:
-		result.Status = "unknown-action"
-		result.Message = "Supported: restart-pod, scale-deployment"
+	result.Status = out.Status
+	result.Message = out.Message
+	if out.Status == actions.StatusSuccess && !out.Verified {
+		result.Message += " (the follow-up check did not confirm the change yet)"
 	}
 	return result
+}
+
+func isNodeAction(a string) bool {
+	return a == actions.CordonNode || a == actions.UncordonNode || a == actions.DrainNode
 }
 
 func recordAction(ctx context.Context, result ActionResult) {

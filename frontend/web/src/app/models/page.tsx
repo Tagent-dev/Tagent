@@ -1,434 +1,166 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-    getModelCatalog,
-    getInstalledModels,
-    getActiveModel,
-    pullModel,
-    getPullStatus,
-    switchModel,
-    deleteModel,
-    storeCloudKey,
-    getCloudKeys,
-    deleteCloudKey,
-    type LocalModelInfo,
-    type CloudProviderInfo,
-    type InstalledModel,
-    type ActiveModelResponse,
-    type CloudKeyStatus,
+    deleteModel, getActiveModel, getInstalledModels,
+    getModelCatalog, getModelRuntime, getPullStatus, pullModel,
+    switchModel, testModel, type ActiveModelResponse,
+    type InstalledModel, type LocalModelInfo, type ModelRuntimeResponse,
 } from "@/lib/api";
 import {
-    Cpu, Download, Trash2, Check, Loader2, AlertCircle, Key,
-    Server, Cloud, Zap, Brain, HardDrive, RefreshCw, Eye, EyeOff,
-    ChevronDown, ChevronRight, Star, Shield,
+    AlertCircle, Brain, Check, ChevronDown, ChevronRight, Cloud, Download,
+    HardDrive, Loader2, Package, Plus,
+    RotateCcw, Server, Trash2, Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import AiSourcePanel from "@/components/models/AiSourcePanel";
+import { SummaryCards } from "@/components/models/SummaryCards";
 
-type Tab = "local" | "cloud";
+type Tab = "installed" | "catalog" | "cloud";
 type PullState = Record<string, { status: string; progress: number; error?: string | null }>;
 
+const categories = [
+    { key: "small", label: "Small models", detail: "Fast, lower-memory chat models", icon: Zap },
+    { key: "medium", label: "Medium models", detail: "Balanced quality and resource use", icon: Brain },
+    { key: "large", label: "Large models", detail: "Higher-capability models for large nodes", icon: Server },
+    { key: "embedding", label: "Embedding models", detail: "Local vectors for search and RAG", icon: HardDrive },
+] as const;
+
+function formatBytes(bytes: number) {
+    if (!bytes) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return `${(bytes / 1024 ** index).toFixed(1)} ${units[index]}`;
+}
+
 export default function ModelsPage() {
-    const [tab, setTab] = useState<Tab>("local");
+    const [tab, setTab] = useState<Tab>("cloud");
     const [catalog, setCatalog] = useState<LocalModelInfo[]>([]);
-    const [cloudProviders, setCloudProviders] = useState<CloudProviderInfo[]>([]);
     const [installed, setInstalled] = useState<InstalledModel[]>([]);
     const [active, setActive] = useState<ActiveModelResponse | null>(null);
-    const [cloudKeys, setCloudKeys] = useState<CloudKeyStatus[]>([]);
-    const [pullStates, setPullStates] = useState<PullState>({});
+    const [runtime, setRuntime] = useState<ModelRuntimeResponse | null>(null);
+    const [pulls, setPulls] = useState<PullState>({});
+    const [expanded, setExpanded] = useState<string>("small");
+    const [customModel, setCustomModel] = useState("");
+    const [busy, setBusy] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [expandedCategory, setExpandedCategory] = useState<string>("medium");
+    const [testResult, setTestResult] = useState<string | null>(null);
 
-    // Cloud key input state
-    const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
-    const [showKey, setShowKey] = useState<Record<string, boolean>>({});
-    const [savingKey, setSavingKey] = useState<string | null>(null);
-
-    const fetchData = useCallback(async () => {
+    const refresh = useCallback(async () => {
+        setError(null);
         try {
-            const [catalogRes, installedRes, activeRes, cloudKeysRes] = await Promise.all([
-                getModelCatalog(),
-                getInstalledModels(),
-                getActiveModel(),
-                getCloudKeys(),
-            ]);
-            setCatalog(catalogRes.local_models);
-            setCloudProviders(catalogRes.cloud_providers);
-            setInstalled(installedRes.models);
-            setActive(activeRes);
-            setCloudKeys(cloudKeysRes.providers);
-            setError(null);
-        } catch (e: any) {
-            setError(e.message || "Failed to load model data");
-        } finally {
-            setLoading(false);
+            const [catalogData, activeData] = await Promise.all([getModelCatalog(), getActiveModel()]);
+            setCatalog(catalogData.local_models);
+            setActive(activeData);
+        } catch (value) {
+            setError(value instanceof Error ? value.message : "Model configuration is unavailable");
         }
+        const [installedData, runtimeData] = await Promise.allSettled([getInstalledModels(), getModelRuntime()]);
+        setInstalled(installedData.status === "fulfilled" ? installedData.value.models : []);
+        setRuntime(runtimeData.status === "fulfilled" ? runtimeData.value : null);
+        setLoading(false);
     }, []);
 
+    useEffect(() => { refresh(); }, [refresh]);
     useEffect(() => {
-        fetchData();
-    }, [fetchData]);
-
-    // Poll pull status for active pulls
-    useEffect(() => {
-        const pullingModels = Object.entries(pullStates).filter(([_, s]) => s.status === "pulling");
-        if (pullingModels.length === 0) return;
-
-        const interval = setInterval(async () => {
-            for (const [modelId] of pullingModels) {
+        const ids = Object.entries(pulls).filter(([, value]) => value.status === "pulling").map(([id]) => id);
+        if (!ids.length) return;
+        const timer = window.setInterval(async () => {
+            for (const id of ids) {
                 try {
-                    const status = await getPullStatus(modelId);
-                    setPullStates(prev => ({ ...prev, [modelId]: status }));
-                    if (status.status === "ready" || status.status === "error") {
-                        // Refresh installed models
-                        const res = await getInstalledModels();
-                        setInstalled(res.models);
-                    }
-                } catch { /* ignore polling errors */ }
+                    const state = await getPullStatus(id);
+                    setPulls(current => ({ ...current, [id]: state }));
+                    if (state.status === "ready" || state.status === "error") await refresh();
+                } catch { /* transient polling failure */ }
             }
         }, 2000);
+        return () => window.clearInterval(timer);
+    }, [pulls, refresh]);
 
-        return () => clearInterval(interval);
-    }, [pullStates]);
+    const installedIds = useMemo(() => new Set(installed.map(item => item.id)), [installed]);
+    const diskUsage = installed.reduce((sum, item) => sum + item.size, 0);
+    const activeLocalIds = new Set([
+        active?.chat_provider === "ollama" ? active.chat_model : "",
+        active?.embedding_model ?? "",
+    ]);
 
-    const handlePull = async (modelId: string) => {
-        setPullStates(prev => ({ ...prev, [modelId]: { status: "pulling", progress: 0 } }));
-        try {
-            await pullModel(modelId);
-        } catch (e: any) {
-            setPullStates(prev => ({ ...prev, [modelId]: { status: "error", progress: 0, error: e.message } }));
-        }
-    };
-
-    const handleSwitch = async (modelId: string, type: "chat" | "embedding") => {
-        try {
-            await switchModel(modelId, type);
-            setActive(prev => prev ? {
-                ...prev,
-                [type === "chat" ? "chat_model" : "embedding_model"]: modelId
-            } : null);
-        } catch (e: any) {
-            setError(e.message);
-        }
-    };
-
-    const handleDelete = async (modelId: string) => {
-        if (!confirm(`Delete model "${modelId}"? This will free disk space but you'll need to re-pull it later.`)) return;
-        try {
-            await deleteModel(modelId);
-            setInstalled(prev => prev.filter(m => m.id !== modelId));
-            setPullStates(prev => { const n = { ...prev }; delete n[modelId]; return n; });
-        } catch (e: any) {
-            setError(e.message);
-        }
-    };
-
-    const handleStoreKey = async (providerId: string) => {
-        const key = keyInputs[providerId];
-        if (!key?.trim()) return;
-        setSavingKey(providerId);
-        try {
-            await storeCloudKey(providerId, key.trim());
-            setCloudKeys(prev => prev.map(p => p.id === providerId ? { ...p, has_key: true } : p));
-            setKeyInputs(prev => ({ ...prev, [providerId]: "" }));
-        } catch (e: any) {
-            setError(e.message);
-        } finally {
-            setSavingKey(null);
-        }
-    };
-
-    const handleDeleteKey = async (providerId: string) => {
-        if (!confirm("Remove this API key from the cluster?")) return;
-        try {
-            await deleteCloudKey(providerId);
-            setCloudKeys(prev => prev.map(p => p.id === providerId ? { ...p, has_key: false } : p));
-        } catch (e: any) {
-            setError(e.message);
-        }
-    };
-
-    const isInstalled = (modelId: string) => installed.some(m => m.id === modelId || m.id.startsWith(modelId.split(":")[0]));
-    const isActive = (modelId: string) => active?.chat_model === modelId || active?.embedding_model === modelId;
-
-    const categories = [
-        { key: "small", label: "Small Models", icon: Zap, desc: "< 4GB RAM — fast inference" },
-        { key: "medium", label: "Medium Models", icon: Brain, desc: "4-10GB RAM — balanced" },
-        { key: "large", label: "Large Models", icon: Server, desc: "10GB+ RAM — maximum capability" },
-        { key: "embedding", label: "Embedding Models", icon: HardDrive, desc: "For vector search & RAG" },
-    ];
-
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center h-96">
-                <Loader2 className="w-8 h-8 animate-spin text-blue-400" />
-                <span className="ml-3 text-slate-400">Loading model catalog...</span>
-            </div>
-        );
+    async function run(label: string, operation: () => Promise<void>) {
+        setBusy(label); setError(null); setTestResult(null);
+        try { await operation(); } catch (value) { setError(value instanceof Error ? value.message : "The operation failed"); }
+        finally { setBusy(null); }
     }
 
-    return (
-        <div className="p-6 max-w-6xl mx-auto space-y-6">
-            {/* Header */}
-            <div className="flex items-center justify-between">
+    async function startPull(modelId: string) {
+        const id = modelId.trim(); if (!id) return;
+        setPulls(current => ({ ...current, [id]: { status: "pulling", progress: 0 } }));
+        await run(`pull:${id}`, async () => { await pullModel(id); setCustomModel(""); });
+    }
+    async function activate(modelId: string, modelType: "chat" | "embedding", providerId = "ollama") {
+        await run(`activate:${providerId}:${modelId}`, async () => { await switchModel(modelId, modelType, providerId); await refresh(); });
+    }
+    async function removeModel(modelId: string) {
+        if (!window.confirm(`Delete ${modelId} from Ollama?`)) return;
+        await run(`delete:${modelId}`, async () => { await deleteModel(modelId); await refresh(); });
+    }
+    async function verify(modelType: "chat" | "embedding", providerId?: string, modelId?: string) {
+        await run(`test:${providerId ?? modelType}`, async () => {
+            const result = await testModel(modelType, providerId, modelId);
+            setTestResult(`${result.provider_id} / ${result.model_id} responded in ${result.latency_ms} ms`);
+        });
+    }
+
+    if (loading) return <div className="flex h-80 items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-indigo-600" />Loading model inventory…</div>;
+
+    return <div className="flex-1 overflow-y-auto bg-slate-50">
+        <main className="mx-auto max-w-7xl space-y-6 p-5 sm:p-8">
+            <header className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-3">
-                        <Cpu className="w-7 h-7 text-blue-400" />
-                        AI Model Management
-                    </h1>
-                    <p className="text-sm text-slate-400 mt-1">
-                        Install, switch, and manage AI models. Local models run entirely on your cluster.
-                    </p>
+                    <h1 className="page-heading">AI Models</h1>
+                    <p className="mt-1 text-sm text-slate-500">Choose what powers Tagent: models in your cluster, your own API key, or your cloud&apos;s AI service.</p>
                 </div>
-                <button
-                    onClick={() => { setLoading(true); fetchData(); }}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10 transition"
-                >
-                    <RefreshCw className="w-4 h-4" /> Refresh
-                </button>
-            </div>
+            </header>
 
-            {/* Active Model Banner */}
-            {active && (
-                <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center">
-                        <Star className="w-5 h-5 text-blue-400" />
-                    </div>
-                    <div className="flex-1">
-                        <p className="text-sm font-medium text-slate-200">Active Models</p>
-                        <p className="text-xs text-slate-400 mt-0.5">
-                            Chat: <span className="text-blue-300 font-mono">{active.chat_model}</span>
-                            {" · "}
-                            Embedding: <span className="text-blue-300 font-mono">{active.embedding_model}</span>
-                        </p>
-                    </div>
-                    <div className="text-xs text-slate-500">
-                        Endpoint: <span className="font-mono">{active.endpoint}</span>
-                    </div>
-                </div>
-            )}
+            <SummaryCards active={active} installed={installed} runtime={runtime} />
 
-            {/* Error */}
-            {error && (
-                <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 flex items-center gap-2 text-red-300 text-sm">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    {error}
-                    <button onClick={() => setError(null)} className="ml-auto text-red-400 hover:text-red-300">✕</button>
-                </div>
-            )}
+            {error && <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><AlertCircle className="h-4 w-4 shrink-0" />{error}<button className="ml-auto" onClick={() => setError(null)} aria-label="Dismiss error">×</button></div>}
+            {testResult && <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"><Check className="h-4 w-4" />{testResult}</div>}
 
-            {/* Tabs */}
-            <div className="flex gap-1 bg-navy-900/50 p-1 rounded-lg w-fit border border-white/5">
-                <button
-                    onClick={() => setTab("local")}
-                    className={cn(
-                        "px-4 py-2 rounded-md text-sm font-medium transition flex items-center gap-2",
-                        tab === "local" ? "bg-blue-500/20 text-blue-300 border border-blue-500/30" : "text-slate-400 hover:text-slate-200"
-                    )}
-                >
-                    <Server className="w-4 h-4" /> Local Models (Ollama)
-                </button>
-                <button
-                    onClick={() => setTab("cloud")}
-                    className={cn(
-                        "px-4 py-2 rounded-md text-sm font-medium transition flex items-center gap-2",
-                        tab === "cloud" ? "bg-purple-500/20 text-purple-300 border border-purple-500/30" : "text-slate-400 hover:text-slate-200"
-                    )}
-                >
-                    <Cloud className="w-4 h-4" /> Cloud API Keys
-                </button>
-            </div>
 
-            {/* LOCAL MODELS TAB */}
-            {tab === "local" && (
-                <div className="space-y-4">
-                    {/* Installed count */}
-                    <p className="text-xs text-slate-500">
-                        {installed.length} model{installed.length !== 1 ? "s" : ""} installed ·
-                        Select a model to install it automatically on your cluster
-                    </p>
+            <nav className="flex gap-6 border-b border-slate-200" aria-label="AI model sections">
+                {([{ id: "cloud", label: "AI source", icon: Cloud }, { id: "installed", label: `Local models${installed.length ? ` (${installed.length})` : ""}`, icon: Package }, { id: "catalog", label: "Model library", icon: Server }] as const).map(item =>
+                    <button key={item.id} id={`tab-${item.id}`} onClick={() => setTab(item.id)} aria-current={tab === item.id ? "page" : undefined}
+                        className={cn("-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 pb-3 text-sm font-medium transition-colors",
+                            tab === item.id ? "border-indigo-600 text-indigo-700" : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800")}>
+                        <item.icon className="h-4 w-4" />{item.label}
+                    </button>)}
+            </nav>
 
-                    {categories.map(cat => {
-                        const models = catalog.filter(m => m.category === cat.key);
-                        const isExpanded = expandedCategory === cat.key;
-                        return (
-                            <div key={cat.key} className="rounded-xl border border-white/5 bg-navy-900/30 overflow-hidden">
-                                <button
-                                    onClick={() => setExpandedCategory(isExpanded ? "" : cat.key)}
-                                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-white/[0.02] transition"
-                                >
-                                    <cat.icon className="w-5 h-5 text-slate-400" />
-                                    <div className="flex-1 text-left">
-                                        <span className="text-sm font-medium text-slate-200">{cat.label}</span>
-                                        <span className="ml-2 text-xs text-slate-500">{cat.desc}</span>
-                                    </div>
-                                    <span className="text-xs text-slate-500 mr-2">{models.length} models</span>
-                                    {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-500" /> : <ChevronRight className="w-4 h-4 text-slate-500" />}
-                                </button>
+            {tab === "installed" && <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+                <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                    <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3"><div><h2 className="text-sm font-semibold text-slate-900">Installed models</h2><p className="text-xs text-slate-500">Exact tags reported by Ollama · {formatBytes(diskUsage)} used · {runtime?.available ? `${runtime.loaded_models.length} loaded` : "Ollama unreachable"}</p></div></div>
+                    {installed.length === 0 ? <div className="py-14 text-center"><Package className="mx-auto h-9 w-9 text-slate-300" /><p className="mt-3 text-sm font-medium text-slate-700">No local models reported</p><p className="mt-1 text-xs text-slate-500">Install from the catalog when Ollama is available.</p></div> : <div className="divide-y divide-slate-100">{installed.map(model => {
+                        const isActive = activeLocalIds.has(model.id);
+                        return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-slate-50/70">
+                            <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-slate-50">{model.model_type === "embedding" ? <HardDrive className="h-4 w-4 text-violet-600" /> : <Brain className="h-4 w-4 text-indigo-600" />}</span>
+                            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm font-medium text-slate-900">{model.id}</span>{isActive && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">ACTIVE</span>}</div><p className="mt-0.5 text-xs text-slate-500">{model.size_human} · {model.parameter_size || model.family || "metadata unavailable"} · {model.quantization || "default quantization"}</p></div>
+                            <div className="flex items-center gap-2">{!isActive && <button onClick={() => activate(model.id, model.model_type)} disabled={busy !== null} className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">Activate</button>}<button onClick={() => verify(model.model_type, "ollama", model.id)} disabled={busy !== null} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50">Test</button><button aria-label={`Delete ${model.id}`} title={isActive ? "Switch away before deleting" : "Delete model"} onClick={() => removeModel(model.id)} disabled={isActive || busy !== null} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 className="h-4 w-4" /></button></div>
+                        </div>;
+                    })}</div>}
+                </section>
+                <aside className="space-y-4"><div className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Plus className="h-4 w-4 text-indigo-600" />Pull custom model</h2><p className="mt-1 text-xs text-slate-500">Use an exact Ollama model name and tag.</p><input value={customModel} onChange={event => setCustomModel(event.target.value)} onKeyDown={event => event.key === "Enter" && startPull(customModel)} placeholder="model-name:tag" className="mt-3 h-10 w-full rounded-lg border border-slate-200 px-3 font-mono text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" /><button onClick={() => startPull(customModel)} disabled={!customModel.trim() || !runtime?.available || busy !== null} className="mt-2 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"><Download className="h-4 w-4" />Pull model</button></div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-semibold text-slate-900">Selection persistence</h2><p className="mt-2 text-xs leading-5 text-slate-500">{active?.persistence.configured ? `Stored by ${active.persistence.backend}.` : "Selection is process-local. Configure MODEL_SETTINGS_FILE or the Helm ConfigMap for restart durability."}</p><div className="mt-3 rounded-lg bg-slate-50 p-3 font-mono text-xs text-slate-600">version {active?.version ?? "—"}</div></div>
+                </aside>
+                {Object.entries(pulls).filter(([, item]) => item.status === "pulling" || item.status === "error").length > 0 && <div className="lg:col-span-2 space-y-2">{Object.entries(pulls).filter(([, item]) => item.status === "pulling" || item.status === "error").map(([id, item]) => <div key={id} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">{item.status === "pulling" ? <Loader2 className="h-4 w-4 animate-spin text-indigo-600" /> : <AlertCircle className="h-4 w-4 text-red-500" />}<span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700">{id}</span>{item.status === "pulling" ? <><div className="h-1.5 w-36 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-indigo-500" style={{ width: `${item.progress}%` }} /></div><span className="w-8 text-xs text-slate-500">{item.progress}%</span></> : <button onClick={() => startPull(id)} className="inline-flex items-center gap-1 text-xs font-semibold text-red-600"><RotateCcw className="h-3.5 w-3.5" />Retry</button>}</div>)}</div>}
+            </div>}
 
-                                {isExpanded && (
-                                    <div className="border-t border-white/5 divide-y divide-white/5">
-                                        {models.map(model => {
-                                            const modelInstalled = isInstalled(model.id);
-                                            const modelActive = isActive(model.id);
-                                            const pullState = pullStates[model.id];
-                                            const isPulling = pullState?.status === "pulling";
-                                            const pullError = pullState?.status === "error";
+            {tab === "catalog" && catalog.length === 0 && <div className="rounded-xl border border-slate-200 bg-white p-5"><p className="text-sm font-semibold text-slate-900">Model catalog unavailable</p><p className="mt-1 text-xs text-slate-500">The catalog comes from the AI Engine, which is not reachable. Start the AI Engine or install Tagent with Helm, then refresh.</p></div>}
+            {tab === "catalog" && <div className="space-y-3">{categories.map(category => {
+                const models = catalog.filter(item => item.category === category.key); const open = expanded === category.key;
+                return <section key={category.key} className="overflow-hidden rounded-xl border border-slate-200 bg-white"><button onClick={() => setExpanded(open ? "" : category.key)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50"><span className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-50"><category.icon className="h-4 w-4 text-indigo-600" /></span><div className="flex-1"><h2 className="text-sm font-semibold text-slate-900">{category.label}</h2><p className="text-xs text-slate-500">{category.detail}</p></div><span className="text-xs text-slate-500">{models.length}</span>{open ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}</button>{open && <div className="divide-y divide-slate-100 border-t border-slate-200">{models.map(model => { const hasModel = installedIds.has(model.id); const isActive = activeLocalIds.has(model.id); const pull = pulls[model.id]; return <div key={model.id} className="flex flex-wrap items-center gap-3 px-4 py-3"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-slate-900">{model.name}</span>{model.default && <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200">DEFAULT</span>}{isActive && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">ACTIVE</span>}{hasModel && !isActive && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">INSTALLED</span>}</div><p className="mt-1 text-xs text-slate-500">{model.description}</p><p className="mt-1 font-mono text-xs text-slate-400">{model.id} · {model.size}</p></div>{pull?.status === "pulling" ? <div className="flex items-center gap-2 text-xs text-indigo-700"><Loader2 className="h-4 w-4 animate-spin" />{pull.progress}%</div> : !hasModel ? <button onClick={() => startPull(model.id)} disabled={!runtime?.available || busy !== null} className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-40"><Download className="h-3.5 w-3.5" />Install</button> : !isActive ? <button onClick={() => activate(model.id, model.category === "embedding" ? "embedding" : "chat")} disabled={busy !== null} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-40">Activate</button> : null}</div>; })}</div>}</section>;
+            })}</div>}
 
-                                            return (
-                                                <div key={model.id} className="flex items-center gap-4 px-4 py-3 hover:bg-white/[0.02] transition">
-                                                    {/* Model info */}
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="text-sm font-medium text-slate-200">{model.name}</span>
-                                                            {model.default && (
-                                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30">DEFAULT</span>
-                                                            )}
-                                                            {modelActive && (
-                                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-green-500/20 text-green-300 border border-green-500/30">ACTIVE</span>
-                                                            )}
-                                                        </div>
-                                                        <p className="text-xs text-slate-500 mt-0.5">{model.description}</p>
-                                                        <p className="text-[11px] text-slate-600 font-mono mt-0.5">{model.id} · {model.size}</p>
-                                                    </div>
-
-                                                    {/* Actions */}
-                                                    <div className="flex items-center gap-2 shrink-0">
-                                                        {isPulling && (
-                                                            <div className="flex items-center gap-2">
-                                                                <div className="w-24 h-2 rounded-full bg-white/10 overflow-hidden">
-                                                                    <div
-                                                                        className="h-full rounded-full bg-blue-500 transition-all duration-500"
-                                                                        style={{ width: `${pullState.progress}%` }}
-                                                                    />
-                                                                </div>
-                                                                <span className="text-xs text-blue-300 w-8">{pullState.progress}%</span>
-                                                                <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
-                                                            </div>
-                                                        )}
-
-                                                        {pullError && (
-                                                            <span className="text-xs text-red-400">Failed</span>
-                                                        )}
-
-                                                        {!modelInstalled && !isPulling && (
-                                                            <button
-                                                                onClick={() => handlePull(model.id)}
-                                                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-medium hover:bg-blue-500/20 transition"
-                                                            >
-                                                                <Download className="w-3.5 h-3.5" /> Install
-                                                            </button>
-                                                        )}
-
-                                                        {modelInstalled && !modelActive && (
-                                                            <button
-                                                                onClick={() => handleSwitch(model.id, model.category === "embedding" ? "embedding" : "chat")}
-                                                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-green-500/10 border border-green-500/30 text-green-300 text-xs font-medium hover:bg-green-500/20 transition"
-                                                            >
-                                                                <Check className="w-3.5 h-3.5" /> Activate
-                                                            </button>
-                                                        )}
-
-                                                        {modelInstalled && (
-                                                            <button
-                                                                onClick={() => handleDelete(model.id)}
-                                                                className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                                                                title="Delete model"
-                                                            >
-                                                                <Trash2 className="w-4 h-4" />
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
-
-            {/* CLOUD API KEYS TAB */}
-            {tab === "cloud" && (
-                <div className="space-y-4">
-                    <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 flex items-start gap-2">
-                        <Shield className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" />
-                        <div className="text-xs text-amber-300/80">
-                            <p className="font-medium text-amber-300">Optional: Cloud API Keys</p>
-                            <p className="mt-0.5">
-                                API keys are stored as Kubernetes Secrets in your cluster. They never leave your infrastructure.
-                                Cloud models are optional — Tagent works fully with local models.
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="space-y-3">
-                        {(cloudKeys.length > 0 ? cloudKeys : cloudProviders.map(p => ({ ...p, has_key: false }))).map(provider => (
-                            <div key={provider.id} className="rounded-xl border border-white/5 bg-navy-900/30 p-4">
-                                <div className="flex items-center gap-3 mb-3">
-                                    <div className={cn(
-                                        "w-9 h-9 rounded-lg flex items-center justify-center",
-                                        provider.has_key ? "bg-green-500/10 border border-green-500/20" : "bg-white/5 border border-white/10"
-                                    )}>
-                                        <Key className={cn("w-4 h-4", provider.has_key ? "text-green-400" : "text-slate-500")} />
-                                    </div>
-                                    <div className="flex-1">
-                                        <p className="text-sm font-medium text-slate-200">{provider.name}</p>
-                                        <p className="text-xs text-slate-500">
-                                            Models: {provider.models.slice(0, 3).join(", ")}
-                                            {provider.models.length > 3 && ` +${provider.models.length - 3} more`}
-                                        </p>
-                                    </div>
-                                    {provider.has_key && (
-                                        <span className="text-[10px] px-2 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 font-medium">
-                                            KEY STORED
-                                        </span>
-                                    )}
-                                </div>
-
-                                {/* Key input */}
-                                <div className="flex gap-2">
-                                    <div className="relative flex-1">
-                                        <input
-                                            type={showKey[provider.id] ? "text" : "password"}
-                                            value={keyInputs[provider.id] || ""}
-                                            onChange={e => setKeyInputs(prev => ({ ...prev, [provider.id]: e.target.value }))}
-                                            placeholder={provider.has_key ? "••••••••••••••• (stored)" : `Enter ${provider.name} API key...`}
-                                            className="w-full px-3 py-2 rounded-lg bg-black/30 border border-white/10 text-sm text-slate-200 placeholder:text-slate-600 focus:border-blue-500/50 focus:outline-none font-mono"
-                                        />
-                                        <button
-                                            onClick={() => setShowKey(prev => ({ ...prev, [provider.id]: !prev[provider.id] }))}
-                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
-                                        >
-                                            {showKey[provider.id] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                                        </button>
-                                    </div>
-                                    <button
-                                        onClick={() => handleStoreKey(provider.id)}
-                                        disabled={!keyInputs[provider.id]?.trim() || savingKey === provider.id}
-                                        className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-300 text-xs font-medium hover:bg-blue-500/20 transition disabled:opacity-40 disabled:cursor-not-allowed"
-                                    >
-                                        {savingKey === provider.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
-                                        Save Key
-                                    </button>
-                                    {provider.has_key && (
-                                        <button
-                                            onClick={() => handleDeleteKey(provider.id)}
-                                            className="p-2 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                                            title="Remove key"
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+            {tab === "cloud" && <AiSourcePanel onChanged={refresh} localModels={installed.filter(m => m.model_type === "chat").map(m => m.id)} runtimeUp={runtime ? runtime.available : null} />}
+        </main>
+    </div>;
 }

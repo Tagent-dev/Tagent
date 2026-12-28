@@ -62,6 +62,20 @@ spec:
           env:
             - name: OLLAMA_HOST
               value: "0.0.0.0"
+          startupProbe:
+            httpGet: { path: /api/tags, port: http }
+            failureThreshold: 60
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/tags, port: http }
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /api/tags, port: http }
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           # Pull the default chat + embedding model on first start.
           lifecycle:
             postStart:
@@ -74,10 +88,22 @@ spec:
                     ollama pull {{ .Values.ollama.model }} || true
                     ollama pull {{ .Values.ollama.embeddingModel }} || true
           resources:
-            {{- toYaml .Values.ollama.resources | nindent 12 }}
+            {{- $res := deepCopy .Values.ollama.resources }}
+            {{- if and .Values.ollama.gpu .Values.ollama.gpu.enabled }}
+            {{- $_ := set $res "limits" (merge (dict .Values.ollama.gpu.resource (.Values.ollama.gpu.count | toString)) ($res.limits | default dict)) }}
+            {{- end }}
+            {{- toYaml $res | nindent 12 }}
           volumeMounts:
             - name: data
               mountPath: /root/.ollama
+      {{- with .Values.ollama.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.ollama.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       volumes:
         - name: data
           {{- if .Values.ollama.persistence.enabled }}

@@ -15,16 +15,17 @@ Endpoints:
 - POST /risks/analyze      → analyze risk for a specific service
 """
 
+import json
+import os
+from datetime import UTC, datetime
+
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from app.providers import OllamaProvider
-import os
-import httpx
-import json
-from datetime import datetime
+
+from app.provider_router import provider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 DISCOVERY_URL = os.getenv("DISCOVERY_URL", "http://localhost:8081")
 MONITORING_URL = os.getenv("MONITORING_URL", "http://localhost:8082")
@@ -233,13 +234,10 @@ def calculate_service_risks(cluster_data: dict, incidents: list, history: list) 
 
     # Calculate final scores
     results = []
-    for key, data in services.items():
+    for data in services.values():
         raw_scores = data["raw_scores"]
-        if not raw_scores:
-            score = 0
-        else:
-            # Weighted average capped at 100
-            score = min(100, int(sum(raw_scores) / len(raw_scores) + len(raw_scores) * 5))
+        # Weighted average capped at 100
+        score = min(100, int(sum(raw_scores) / len(raw_scores) + len(raw_scores) * 5)) if raw_scores else 0
 
         level = _score_to_level(score)
 
@@ -331,7 +329,7 @@ async def get_risk_scores():
     return {
         "services": scores,
         "total": len(scores),
-        "calculated_at": datetime.utcnow().isoformat() + "Z",
+        "calculated_at": datetime.now(UTC).replace(tzinfo=None).isoformat() + "Z",
     }
 
 
@@ -444,7 +442,7 @@ async def get_predictions():
 async def analyze_service_risk(request: AnalyzeRequest):
     """Deep risk analysis for a specific service using AI."""
     if not await provider.health():
-        raise HTTPException(status_code=503, detail="Ollama not reachable.")
+        raise HTTPException(status_code=503, detail=provider.unavailable_message())
 
     cluster_data = await fetch_cluster_data()
     incidents = await fetch_incidents()

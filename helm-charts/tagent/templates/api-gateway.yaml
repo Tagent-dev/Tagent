@@ -41,6 +41,22 @@ spec:
             secretKeyRef:
               name: {{ .Release.Name }}-secrets
               key: redis-url
+        - name: MONGODB_URI
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-secrets
+              key: mongodb-uri
+        - name: MONGODB_DATABASE
+          value: {{ .Values.mongodb.database | default "tagent" | quote }}
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-secrets
+              key: jwt-secret
+        - name: SESSION_TTL
+          value: {{ .Values.auth.sessionTTL | default "12h" | quote }}
+        - name: AUTH_ENFORCE
+          value: {{ .Values.auth.enforce | default false | quote }}
         - name: DISCOVERY_URL
           value: "http://{{ .Release.Name }}-discovery:8081"
         - name: MONITORING_URL
@@ -49,6 +65,14 @@ spec:
           value: "http://{{ .Release.Name }}-ai-engine:8083"
         - name: REMEDIATION_URL
           value: "http://{{ .Release.Name }}-remediation:8084"
+{{- if .Values.cloud.enabled }}
+        - name: CLOUD_URL
+          value: "http://{{ .Release.Name }}-cloud:8087"
+{{- end }}
+{{- if .Values.documentation.enabled }}
+        - name: DOCUMENTATION_URL
+          value: "http://{{ .Release.Name }}-documentation:8086"
+{{- end }}
         livenessProbe:
           httpGet:
             path: /health

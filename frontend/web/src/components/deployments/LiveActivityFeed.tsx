@@ -1,14 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getRecentEvents, StreamEvent } from "@/lib/api";
+import { getRecentEvents, type StreamEvent } from "@/lib/api";
+
+type ActivityTone = "danger" | "warning" | "success";
+type LoadStatus = "loading" | "ready" | "error";
 
 interface Activity {
     action: string;
     desc: string;
     time: string;
-    color: string;
+    tone: ActivityTone;
 }
+
+const toneStyles: Record<ActivityTone, { dot: string; text: string }> = {
+    danger: { dot: "bg-red-500", text: "text-red-700" },
+    warning: { dot: "bg-amber-500", text: "text-amber-700" },
+    success: { dot: "bg-emerald-500", text: "text-emerald-700" },
+};
 
 function formatRelativeTime(timestamp: string): string {
     const now = Date.now();
@@ -24,11 +33,11 @@ function formatRelativeTime(timestamp: string): string {
     return `${diffDay}d ago`;
 }
 
-function severityToColor(severity: string): string {
-    const s = severity.toLowerCase();
-    if (s === "critical" || s === "error") return "#f85149";
-    if (s === "warning") return "#f0883e";
-    return "#3fb950";
+function severityToTone(severity: string): ActivityTone {
+    const normalizedSeverity = severity.toLowerCase();
+    if (normalizedSeverity === "critical" || normalizedSeverity === "error") return "danger";
+    if (normalizedSeverity === "warning") return "warning";
+    return "success";
 }
 
 function mapEventToActivity(event: StreamEvent): Activity {
@@ -36,61 +45,83 @@ function mapEventToActivity(event: StreamEvent): Activity {
         action: event.title,
         desc: event.detail,
         time: formatRelativeTime(event.timestamp),
-        color: severityToColor(event.severity),
+        tone: severityToTone(event.severity),
     };
 }
 
 export function LiveActivityFeed() {
-    const [activities, setActivities] = useState<Activity[] | null>(null);
+    const [activities, setActivities] = useState<Activity[]>([]);
+    const [status, setStatus] = useState<LoadStatus>("loading");
 
     useEffect(() => {
         function fetchData() {
             getRecentEvents()
-                .then((data) => setActivities(data.events.map(mapEventToActivity)))
-                .catch(() => setActivities([]));
+                .then((data) => {
+                    setActivities(data.events.map(mapEventToActivity));
+                    setStatus("ready");
+                })
+                .catch(() => {
+                    setActivities([]);
+                    setStatus("error");
+                });
         }
         fetchData();
         const interval = setInterval(fetchData, 15000);
         return () => clearInterval(interval);
     }, []);
 
-    const items = activities ?? [];
-
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
+        <section className="min-w-0 rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="live-activity-title">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                    <h3 className="text-[13px] font-semibold text-[#e6edf3]">Live Activity Feed</h3>
-                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                        <span className="w-1 h-1 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 4px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                        <span className="text-[9px] text-[#3fb950] font-semibold">Live</span>
+                    <h3 id="live-activity-title" className="text-xs font-semibold text-slate-900">Live Activity Feed</h3>
+                    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
+                        <span className="text-xs font-semibold text-emerald-700">Live</span>
                     </div>
                 </div>
-                <button className="text-[10px] text-[#58a6ff] hover:text-[#79c0ff]">View all</button>
+                <button type="button" className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                    View all
+                </button>
             </div>
 
-            <div className="space-y-2">
-                {activities === null && (
-                    <div className="py-4 text-center">
-                        <p className="text-[11px] text-[#8b949e]">—</p>
+            <div className="space-y-1" aria-live="polite">
+                {status === "loading" && (
+                    <div className="space-y-3 py-2" aria-label="Loading recent activity">
+                        {Array.from({ length: 3 }).map((_, index) => (
+                            <div key={index} className="animate-pulse border-b border-border pb-3 motion-reduce:animate-none">
+                                <div className="h-3 w-1/3 rounded bg-slate-200" />
+                                <div className="mt-2 h-2.5 w-3/4 rounded bg-slate-100" />
+                            </div>
+                        ))}
                     </div>
                 )}
-                {activities !== null && items.length === 0 && (
-                    <div className="py-4 text-center">
-                        <p className="text-[11px] text-[#8b949e]">No recent activity</p>
+                {status === "error" && (
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center" role="status">
+                        <p className="text-xs font-semibold text-slate-700">Waiting for activity data</p>
+                        <p className="mt-1 text-xs text-slate-500">Tagent will retry automatically.</p>
                     </div>
                 )}
-                {items.map((a, i) => (
-                    <div key={i} className="flex items-start gap-2 py-1.5 border-b border-[#21262d] last:border-0">
-                        <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: a.color, boxShadow: `0 0 3px ${a.color}` }} />
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[11px] font-semibold" style={{ color: a.color }}>{a.action}</p>
-                            <p className="text-[10px] text-[#8b949e] truncate">{a.desc}</p>
+                {status === "ready" && activities.length === 0 && (
+                    <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center">
+                        <p className="text-xs font-medium text-slate-700">No recent activity</p>
+                        <p className="mt-1 text-xs text-slate-500">New deployment events will appear here.</p>
+                    </div>
+                )}
+                {status === "ready" && activities.map((activity, index) => {
+                    const styles = toneStyles[activity.tone];
+                    return (
+                        <div key={index} className="flex items-start gap-2 border-b border-border py-2.5 last:border-0">
+                            <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot}`} aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                                <p className={`text-xs font-semibold ${styles.text}`}>{activity.action}</p>
+                                <p className="truncate text-xs text-slate-500" title={activity.desc}>{activity.desc}</p>
+                            </div>
+                            <span className="shrink-0 font-mono text-xs text-slate-500">{activity.time}</span>
                         </div>
-                        <span className="text-[9px] text-[#6e7681] font-mono shrink-0">{a.time}</span>
-                    </div>
-                ))}
+                    );
+                })}
             </div>
-        </div>
+        </section>
     );
 }

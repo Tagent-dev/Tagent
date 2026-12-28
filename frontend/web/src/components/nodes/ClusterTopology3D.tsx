@@ -17,7 +17,7 @@ interface Region {
 
 const regions: Region[] = [
     {
-        id: "us-east-1", label: "us-east-1", sublabel: "8 Nodes", cx: 175, cy: 230, color: "#3fb950",
+        id: "us-east-1", label: "us-east-1", sublabel: "8 Nodes", cx: 175, cy: 230, color: "#059669",
         nodes: [
             { dx: 0, dy: 0, dz: 0, status: "healthy" }, { dx: 1, dy: 0, dz: 0, status: "healthy" },
             { dx: 0, dy: 1, dz: 0, status: "healthy" }, { dx: 1, dy: 1, dz: 0, status: "healthy" },
@@ -26,14 +26,14 @@ const regions: Region[] = [
         ],
     },
     {
-        id: "ap-southeast-1", label: "ap-southeast-1", sublabel: "4 Nodes", cx: 440, cy: 100, color: "#3fb950",
+        id: "ap-southeast-1", label: "ap-southeast-1", sublabel: "4 Nodes", cx: 440, cy: 100, color: "#059669",
         nodes: [
             { dx: 0, dy: 0, dz: 0, status: "healthy" }, { dx: 1, dy: 0, dz: 0, status: "healthy" },
             { dx: 0, dy: 1, dz: 0, status: "healthy" }, { dx: 1, dy: 1, dz: 0, status: "healthy" },
         ],
     },
     {
-        id: "us-west-2", label: "us-west-2", sublabel: "6 Nodes", cx: 320, cy: 380, color: "#a371f7",
+        id: "us-west-2", label: "us-west-2", sublabel: "6 Nodes", cx: 320, cy: 380, color: "#2861d5",
         nodes: [
             { dx: 0, dy: 0, dz: 0, status: "healthy" }, { dx: 1, dy: 0, dz: 0, status: "healthy" },
             { dx: 0, dy: 1, dz: 0, status: "healthy" }, { dx: 1, dy: 1, dz: 0, status: "healthy" },
@@ -41,7 +41,7 @@ const regions: Region[] = [
         ],
     },
     {
-        id: "eu-central-1", label: "eu-central-1", sublabel: "6 Nodes", cx: 700, cy: 280, color: "#f0883e",
+        id: "eu-central-1", label: "eu-central-1", sublabel: "6 Nodes", cx: 700, cy: 280, color: "#d97706",
         nodes: [
             { dx: 0, dy: 0, dz: 0, status: "warning" }, { dx: 1, dy: 0, dz: 0, status: "healthy" },
             { dx: 0, dy: 1, dz: 0, status: "warning" }, { dx: 1, dy: 1, dz: 0, status: "critical" },
@@ -51,11 +51,11 @@ const regions: Region[] = [
 ];
 
 const STATUS_COLOR: Record<string, string> = {
-    healthy: "#3fb950",
-    warning: "#f0883e",
-    critical: "#f85149",
-    draining: "#22d3ee",
-    offline: "#6e7681",
+    healthy: "#059669",
+    warning: "#d97706",
+    critical: "#dc2626",
+    draining: "#2563eb",
+    offline: "#64748b",
 };
 
 // Convert (x,y,z) to isometric 2D coords
@@ -88,7 +88,7 @@ export function ClusterTopology3D() {
                         grouped[key].push(n);
                     });
                     const positions = [{ cx: 175, cy: 230 }, { cx: 440, cy: 100 }, { cx: 320, cy: 380 }, { cx: 700, cy: 280 }];
-                    const colors = ["#3fb950", "#3fb950", "#a371f7", "#f0883e"];
+                    const colors = ["#059669", "#2563eb", "#2861d5", "#d97706"];
                     const mapped: Region[] = Object.entries(grouped).map(([key, nodes], i) => ({
                         id: key,
                         label: key,
@@ -118,20 +118,22 @@ export function ClusterTopology3D() {
     const dynamicHeight = Math.max(220, Math.min(300, 180 + totalNodes * 4));
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] flex flex-col overflow-hidden h-full">
+        <div className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-white shadow-card">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#21262d]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
                 <div className="flex items-center gap-2.5">
-                    <h3 className="text-[14px] font-semibold text-[#e6edf3]">Cluster Topology</h3>
-                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 6px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                        <span className="text-[10px] text-[#3fb950] font-semibold">Live</span>
+                    <h3 className="text-sm font-semibold text-slate-900">Cluster Topology</h3>
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span className="text-xs font-semibold text-emerald-700">Live</span>
                     </div>
                 </div>
                 <div className="relative" data-popover>
                     <button
                         onClick={() => setViewOpen(o => !o)}
-                        className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#e6edf3] hover:border-[#484f58] transition-colors"
+                        aria-expanded={viewOpen}
+                        aria-haspopup="menu"
+                        className="flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 shadow-sm transition-colors hover:border-indigo-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
                     >
                         {view}
                         <svg width="9" height="9" viewBox="0 0 12 12" fill="none" className={`transition-transform ${viewOpen ? "rotate-180" : ""}`}>
@@ -139,12 +141,13 @@ export function ClusterTopology3D() {
                         </svg>
                     </button>
                     {viewOpen && (
-                        <div className="absolute top-full mt-1 right-0 z-30 w-32 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                        <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-slate-200 bg-white py-1 shadow-lg" role="menu">
                             {(["Traffic View", "Health View", "Region View"] as const).map(v => (
                                 <button
                                     key={v}
+                                    role="menuitem"
                                     onClick={() => { setView(v); setViewOpen(false); }}
-                                    className={`w-full text-left px-3 py-1.5 text-[11.5px] hover:bg-[#21262d] transition-colors ${view === v ? "text-[#58a6ff]" : "text-[#e6edf3]"}`}
+                                    className={`w-full px-3 py-2 text-left text-xs transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${view === v ? "bg-indigo-50 text-indigo-700" : "text-slate-700"}`}
                                 >{v}</button>
                             ))}
                         </div>
@@ -158,28 +161,28 @@ export function ClusterTopology3D() {
                 style={{
                     minHeight: `${dynamicHeight}px`,
                     background: `
-                        radial-gradient(ellipse 70% 60% at 50% 50%, rgba(76, 29, 149, 0.18) 0%, transparent 65%),
-                        radial-gradient(ellipse 50% 40% at 25% 30%, rgba(59, 130, 246, 0.10) 0%, transparent 55%),
-                        radial-gradient(ellipse 45% 40% at 80% 70%, rgba(236, 72, 153, 0.08) 0%, transparent 55%),
-                        linear-gradient(180deg, #0a0e1d 0%, #0d1124 50%, #0a0e1f 100%)
+                        radial-gradient(ellipse 72% 62% at 50% 48%, rgba(99, 102, 241, 0.14) 0%, transparent 66%),
+                        radial-gradient(ellipse 48% 42% at 22% 28%, rgba(59, 130, 246, 0.10) 0%, transparent 58%),
+                        radial-gradient(ellipse 45% 40% at 82% 72%, rgba(148, 163, 184, 0.13) 0%, transparent 58%),
+                        linear-gradient(180deg, #ffffff 0%, #f8fafc 55%, #f1f5f9 100%)
                     `,
                 }}
             >
                 <Starfield />
 
                 {/* Health legend */}
-                <div className="absolute bottom-4 left-3 z-20 px-3 py-2 rounded-md bg-[#0d1117]/85 border border-[#21262d] backdrop-blur-sm">
+                <div className="absolute bottom-3 left-3 z-20 rounded-lg border border-slate-200 bg-white/90 px-3 py-2 shadow-sm backdrop-blur-sm sm:bottom-4">
                     <div className="space-y-1">
-                        <LegendDot color="#3fb950" label="Healthy" />
-                        <LegendDot color="#f0883e" label="Warning" />
-                        <LegendDot color="#f85149" label="Critical" />
-                        <LegendDot color="#22d3ee" label="Draining" />
-                        <LegendDot color="#6e7681" label="Offline" />
+                        <LegendDot color="#059669" label="Healthy" />
+                        <LegendDot color="#d97706" label="Warning" />
+                        <LegendDot color="#dc2626" label="Critical" />
+                        <LegendDot color="#2563eb" label="Draining" />
+                        <LegendDot color="#64748b" label="Offline" />
                     </div>
                 </div>
 
                 {/* Bottom-right controls */}
-                <div className="absolute bottom-4 right-4 z-20 flex items-center gap-1.5 px-1.5 py-1 rounded-md bg-[#0d1117]/85 border border-[#30363d] backdrop-blur-sm">
+                <div className="absolute bottom-3 right-3 z-20 flex flex-wrap items-center justify-end gap-1 rounded-lg border border-slate-200 bg-white/90 p-1 shadow-sm backdrop-blur-sm sm:bottom-4 sm:right-4">
                     <CtrlBtn onClick={() => setZoom(z => Math.min(z + 0.1, 2))} title="Zoom in">+</CtrlBtn>
                     <CtrlBtn onClick={() => setZoom(z => Math.max(z - 0.1, 0.5))} title="Zoom out">−</CtrlBtn>
                     <CtrlBtn title="Fit to screen" onClick={() => setZoom(1)}>
@@ -187,7 +190,7 @@ export function ClusterTopology3D() {
                             <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
                         </svg>
                     </CtrlBtn>
-                    <button onClick={() => setIs3D(d => !d)} className={`flex items-center gap-1 h-6 px-2 rounded text-[11px] font-semibold transition-colors ${is3D ? "bg-[#1f6feb]/20 text-[#58a6ff]" : "text-[#8b949e] hover:text-[#e6edf3]"}`}>
+                    <button onClick={() => setIs3D(d => !d)} className={`flex h-7 items-center gap-1 rounded px-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${is3D ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}>
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
                             <line x1="12" y1="22" x2="12" y2="15.5" />
@@ -201,8 +204,8 @@ export function ClusterTopology3D() {
                 <svg viewBox="0 0 880 480" className="absolute inset-0 w-full h-full z-10" preserveAspectRatio="xMidYMid meet">
                     <defs>
                         <radialGradient id="hub-grad">
-                            <stop offset="0%" stopColor="#58a6ff" stopOpacity="0.6" />
-                            <stop offset="100%" stopColor="#58a6ff" stopOpacity="0" />
+                            <stop offset="0%" stopColor="#2861d5" stopOpacity="0.28" />
+                            <stop offset="100%" stopColor="#2861d5" stopOpacity="0" />
                         </radialGradient>
                         <filter id="t3-glow" x="-50%" y="-50%" width="200%" height="200%">
                             <feGaussianBlur stdDeviation="2.5" result="b" />
@@ -215,7 +218,7 @@ export function ClusterTopology3D() {
                         {regions.map((r, i) => {
                             const isHL = hovered === r.id;
                             const opacity = hovered ? (isHL ? 1 : 0.2) : 0.85;
-                            const color = view === "Health View" ? r.color : "#58a6ff";
+                            const color = view === "Health View" ? r.color : "#2861d5";
                             return (
                                 <g key={`line-${i}`} style={{ opacity }}>
                                     <path
@@ -228,7 +231,7 @@ export function ClusterTopology3D() {
                                         strokeDasharray="6 3"
                                         style={{ filter: `drop-shadow(0 0 3px ${color})` }}
                                     />
-                                    <circle r="2" fill="#fff">
+                                    <circle r="2" fill="#2861d5">
                                         <animateMotion dur={`${1.8 + i * 0.3}s`} repeatCount="indefinite" path={`M440,240 Q${(440 + r.cx) / 2},${(240 + r.cy) / 2 - 30} ${r.cx},${r.cy}`} />
                                     </circle>
                                 </g>
@@ -238,7 +241,7 @@ export function ClusterTopology3D() {
                         {/* Center hub - Kubernetes wheel logo */}
                         <g transform="translate(440, 240)">
                             <circle r="50" fill="url(#hub-grad)" />
-                            <circle r="22" fill="#0a0e15" stroke="#58a6ff" strokeWidth="2" filter="url(#t3-glow)" />
+                            <circle r="22" fill="#ffffff" stroke="#2861d5" strokeWidth="2" filter="url(#t3-glow)" />
                             <KubernetesLogo />
                         </g>
 
@@ -266,10 +269,10 @@ function RegionCluster({ region, is3D }: { region: Region; is3D: boolean }) {
     return (
         <g transform={`translate(${region.cx}, ${region.cy})`}>
             {/* Region label */}
-            <text x="0" y={-58} textAnchor="middle" fontSize="13" fontWeight="600" fill="#e6edf3" style={{ filter: "drop-shadow(0 0 4px rgba(0,0,0,0.8))" }}>
+            <text x="0" y={-58} textAnchor="middle" fontSize="13" fontWeight="600" fill="#0f172a">
                 {region.label}
             </text>
-            <text x="0" y={-44} textAnchor="middle" fontSize="11" fill="#8b949e" fontFamily="var(--font-mono)">
+            <text x="0" y={-44} textAnchor="middle" fontSize="11" fill="#64748b" fontFamily="var(--font-mono)">
                 {region.sublabel}
             </text>
 
@@ -317,8 +320,8 @@ function IsoCube({ color, flat }: { color: string; flat?: boolean }) {
 function KubernetesLogo() {
     // Simplified K8s 7-pointed wheel
     return (
-        <g style={{ filter: "drop-shadow(0 0 6px #58a6ff)" }}>
-            <circle r="14" fill="none" stroke="#58a6ff" strokeWidth="1.5" />
+        <g style={{ filter: "drop-shadow(0 1px 3px rgba(79,70,229,0.28))" }}>
+            <circle r="14" fill="none" stroke="#2861d5" strokeWidth="1.5" />
             {[0, 1, 2, 3, 4, 5, 6].map(i => {
                 const a = (i / 7) * Math.PI * 2 - Math.PI / 2;
                 return (
@@ -328,13 +331,13 @@ function KubernetesLogo() {
                         y1={Math.sin(a) * 5}
                         x2={Math.cos(a) * 13}
                         y2={Math.sin(a) * 13}
-                        stroke="#58a6ff"
+                        stroke="#2861d5"
                         strokeWidth="1.5"
                         strokeLinecap="round"
                     />
                 );
             })}
-            <circle r="5" fill="#58a6ff" fillOpacity="0.8" />
+            <circle r="5" fill="#2861d5" fillOpacity="0.9" />
         </g>
     );
 }
@@ -345,14 +348,14 @@ function LegendDot({ color, label }: { color: string; label: string }) {
     return (
         <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full" style={{ background: color, boxShadow: `0 0 4px ${color}` }} />
-            <span className="text-[10px] text-[#8b949e]">{label}</span>
+            <span className="text-xs text-slate-600">{label}</span>
         </div>
     );
 }
 
 function CtrlBtn({ children, onClick, title }: { children: React.ReactNode; onClick?: () => void; title?: string }) {
     return (
-        <button onClick={onClick} title={title} className="w-6 h-6 rounded flex items-center justify-center text-[#8b949e] hover:text-[#e6edf3] hover:bg-[#21262d] transition-colors text-[12px] font-light">
+        <button onClick={onClick} title={title} aria-label={title} className="flex h-7 w-7 items-center justify-center rounded text-xs font-light text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
             {children}
         </button>
     );
@@ -370,7 +373,7 @@ function Starfield() {
             {stars.map((s, i) => (
                 <div key={i} className="absolute rounded-full" style={{
                     left: `${s.x}%`, top: `${s.y}%`, width: `${s.size}px`, height: `${s.size}px`,
-                    backgroundColor: i % 5 === 0 ? "#c4b5fd" : i % 7 === 0 ? "#a5b4fc" : "#cbd5e1",
+                    backgroundColor: i % 5 === 0 ? "#638fe8" : i % 7 === 0 ? "#94a3b8" : "#cbd5e1",
                     opacity: s.opacity, boxShadow: i % 9 === 0 ? `0 0 3px currentColor` : undefined,
                     animation: `wi-pulse ${2.5 + s.delay}s ease-in-out infinite`, animationDelay: `${s.delay}s`,
                 }} />

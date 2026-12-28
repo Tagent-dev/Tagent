@@ -6,6 +6,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	metricsv "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -45,6 +46,23 @@ type NodeInfo struct {
 	InternalIP string `json:"internal_ip"`
 	ExternalIP string `json:"external_ip"`
 	Age        string `json:"age"`
+
+	// Inventory fields for the Nodes overview, all read from the Node object.
+	CreatedAt        string   `json:"created_at"`
+	Zone             string   `json:"zone"`
+	Region           string   `json:"region"`
+	InstanceType     string   `json:"instance_type"`
+	KubeletVersion   string   `json:"kubelet_version"`
+	OSImage          string   `json:"os_image"`
+	Architecture     string   `json:"architecture"`
+	ContainerRuntime string   `json:"container_runtime"`
+	Unschedulable    bool     `json:"unschedulable"`
+	TaintCount       int      `json:"taint_count"`
+	Pressure         []string `json:"pressure"` // conditions other than Ready that are True
+	CPUAllocatable   string   `json:"cpu_allocatable"`
+	MemAllocatable   string   `json:"memory_allocatable"`
+	CPURequests      string   `json:"cpu_requests"`
+	MemRequests      string   `json:"memory_requests"`
 }
 
 type PodInfo struct {
@@ -161,6 +179,20 @@ func (s *Scanner) Scan(ctx context.Context) (*ClusterState, error) {
 			InternalIP: intIP,
 			ExternalIP: extIP,
 			Age:        time.Since(n.CreationTimestamp.Time).Round(time.Hour).String(),
+
+			CreatedAt:        n.CreationTimestamp.Time.UTC().Format(time.RFC3339),
+			Zone:             firstLabel(n.Labels, "topology.kubernetes.io/zone", "failure-domain.beta.kubernetes.io/zone"),
+			Region:           firstLabel(n.Labels, "topology.kubernetes.io/region", "failure-domain.beta.kubernetes.io/region"),
+			InstanceType:     firstLabel(n.Labels, "node.kubernetes.io/instance-type", "beta.kubernetes.io/instance-type"),
+			KubeletVersion:   n.Status.NodeInfo.KubeletVersion,
+			OSImage:          n.Status.NodeInfo.OSImage,
+			Architecture:     n.Status.NodeInfo.Architecture,
+			ContainerRuntime: n.Status.NodeInfo.ContainerRuntimeVersion,
+			Unschedulable:    n.Spec.Unschedulable,
+			TaintCount:       len(n.Spec.Taints),
+			Pressure:         activePressure(n.Status.Conditions),
+			CPUAllocatable:   n.Status.Allocatable.Cpu().String(),
+			MemAllocatable:   n.Status.Allocatable.Memory().String(),
 		})
 	}
 	state.Summary.TotalNodes = len(nodeList.Items)
@@ -220,8 +252,33 @@ func (s *Scanner) Scan(ctx context.Context) (*ClusterState, error) {
 			nodePodCounts[p.Node]++
 		}
 	}
+	// Requests scheduled on each node (non-terminated pods), like `kubectl describe node`.
+	cpuReqByNode := map[string]*resource.Quantity{}
+	memReqByNode := map[string]*resource.Quantity{}
+	for _, p := range podList.Items {
+		if p.Spec.NodeName == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		if cpuReqByNode[p.Spec.NodeName] == nil {
+			cpuReqByNode[p.Spec.NodeName] = resource.NewQuantity(0, resource.DecimalSI)
+			memReqByNode[p.Spec.NodeName] = resource.NewQuantity(0, resource.BinarySI)
+		}
+		for _, c := range p.Spec.Containers {
+			if q, ok := c.Resources.Requests[corev1.ResourceCPU]; ok {
+				cpuReqByNode[p.Spec.NodeName].Add(q)
+			}
+			if q, ok := c.Resources.Requests[corev1.ResourceMemory]; ok {
+				memReqByNode[p.Spec.NodeName].Add(q)
+			}
+		}
+	}
 	for i := range state.Nodes {
-		state.Nodes[i].PodCount = nodePodCounts[state.Nodes[i].Name]
+		name := state.Nodes[i].Name
+		state.Nodes[i].PodCount = nodePodCounts[name]
+		if q := cpuReqByNode[name]; q != nil {
+			state.Nodes[i].CPURequests = q.String()
+			state.Nodes[i].MemRequests = memReqByNode[name].String()
+		}
 	}
 
 	// Deployments (all namespaces)

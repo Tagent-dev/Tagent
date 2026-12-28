@@ -1,0 +1,18 @@
+go 1.26.0
+
+use (
+	./backend/services/api-gateway
+	./backend/services/cloud
+	./backend/services/discovery
+	./backend/services/documentation
+	./backend/services/monitoring
+	./backend/services/notification
+	./backend/services/remediation
+	./backend/shared/pkg/config
+	./backend/shared/pkg/db
+	./backend/shared/pkg/errors
+	./backend/shared/pkg/events
+	./backend/shared/pkg/k8s
+	./backend/shared/pkg/logger
+	./cli
+)

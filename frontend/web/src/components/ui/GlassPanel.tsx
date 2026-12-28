@@ -14,18 +14,18 @@ interface GlassPanelProps {
 
 export function GlassPanel({ title, subtitle, live, action, className, children, noPadding }: GlassPanelProps) {
     return (
-        <div className={cn("glass-card-elevated overflow-hidden", className)}>
+        <div className={cn("overflow-hidden rounded-xl border border-border bg-white shadow-card", className)}>
             {(title || action) && (
-                <div className="px-5 py-3.5 border-b border-[rgba(59,130,246,0.08)] flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
                     <div className="flex items-center gap-3">
                         <div>
-                            <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
-                            {subtitle && <p className="text-2xs text-slate-500 mt-0.5">{subtitle}</p>}
+                            <h3 className="panel-heading">{title}</h3>
+                            {subtitle && <p className="mt-1 text-xs text-slate-500">{subtitle}</p>}
                         </div>
                         {live && (
-                            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                <span className="text-2xs text-emerald-400 font-medium">Live</span>
+                            <div className="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                                <span className="text-2xs font-medium text-emerald-700">Live</span>
                             </div>
                         )}
                     </div>

@@ -10,15 +10,17 @@ Endpoints:
 - PUT  /knowledge/feedback     → update success rate after fix execution
 """
 
+import json
+import uuid
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from app.providers import OllamaProvider
+
 from app import knowledge
-import uuid
-import json
+from app.provider_router import provider
+from app.providers import OllamaProvider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 
 # ===== Request/Response Models =====
@@ -114,7 +116,7 @@ async def get_stats():
 @router.post("/search", response_model=SearchResponse)
 async def search_knowledge(request: SearchRequest):
     """Search knowledge base using semantic similarity."""
-    if not await provider.health():
+    if not await OllamaProvider().health():
         raise HTTPException(status_code=503, detail="Ollama not reachable — cannot generate embeddings.")
 
     # Generate embedding for the query
@@ -135,7 +137,7 @@ async def search_knowledge(request: SearchRequest):
 @router.post("/ingest")
 async def ingest_entry(request: IngestRequest):
     """Manually ingest a knowledge entry."""
-    if not await provider.health():
+    if not await OllamaProvider().health():
         raise HTTPException(status_code=503, detail="Ollama not reachable — cannot generate embeddings.")
 
     # Generate embedding from the combined text
@@ -172,10 +174,11 @@ async def auto_ingest():
     Call this periodically or after incidents are resolved.
     """
     if not await provider.health():
-        raise HTTPException(status_code=503, detail="Ollama not reachable.")
+        raise HTTPException(status_code=503, detail=provider.unavailable_message())
+
+    import os
 
     import httpx
-    import os
 
     monitoring_url = os.getenv("MONITORING_URL", "http://localhost:8082")
     remediation_url = os.getenv("REMEDIATION_URL", "http://localhost:8084")
@@ -287,7 +290,7 @@ async def recommend_fix(request: RecommendRequest):
     Combines knowledge base similarity search with LLM reasoning.
     """
     if not await provider.health():
-        raise HTTPException(status_code=503, detail="Ollama not reachable.")
+        raise HTTPException(status_code=503, detail=provider.unavailable_message())
 
     # Step 1: Search knowledge base for similar incidents
     embedding = await provider.embed(request.query)

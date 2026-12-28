@@ -30,7 +30,35 @@ spec:
         - name: POSTGRES_USER
           value: tagent
         - name: POSTGRES_PASSWORD
-          value: {{ .Values.postgres.password | default "tagent123" | quote }}
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-secrets
+              key: postgres-password
+        # POSTGRES_PASSWORD only applies when the data directory is first created.
+        # On every start, set the role password from the Secret over the local
+        # socket (trusted inside the container), so upgrades from an older
+        # default password and later password changes take effect. The password
+        # is read from the environment, never written to the command line.
+        lifecycle:
+          postStart:
+            exec:
+              command:
+              - sh
+              - -c
+              - |
+                for i in $(seq 1 60); do
+                  pg_isready -h /var/run/postgresql -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1 && break
+                  sleep 2
+                done
+                # psql only expands :'var' in SQL read from stdin, not in -c.
+                # :'pw' and :"role" are quoted safely by psql itself.
+                printf '%s\n' "ALTER ROLE :\"role\" WITH PASSWORD :'pw';" | \
+                  psql -q -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+                    -v pw="$POSTGRES_PASSWORD" -v role="$POSTGRES_USER" >/dev/null
+        readinessProbe:
+          exec:
+            command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+          periodSeconds: 10
         volumeMounts:
         - name: data
           mountPath: /var/lib/postgresql/data

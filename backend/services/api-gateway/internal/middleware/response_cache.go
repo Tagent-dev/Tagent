@@ -3,6 +3,7 @@ package middleware
 import (
 	"bytes"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,7 +13,7 @@ import (
 // CacheConfig holds caching configuration
 type CacheConfig struct {
 	TTL             time.Duration // how long to cache responses
-	CacheableStatus []int        // HTTP status codes to cache (default: 200)
+	CacheableStatus []int         // HTTP status codes to cache (default: 200)
 }
 
 // DefaultCacheConfig returns sensible defaults (15 second TTL for real-time data)
@@ -47,6 +48,13 @@ func ResponseCache(cfg CacheConfig) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Only cache GET requests
 		if c.Request.Method != http.MethodGet {
+			c.Next()
+			return
+		}
+
+		// Never cache per-user / auth responses
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api/v1/auth") || strings.HasPrefix(p, "/api/v1/users") || strings.HasPrefix(p, "/api/v1/models/") || strings.HasPrefix(p, "/api/v1/cloud/") {
 			c.Next()
 			return
 		}

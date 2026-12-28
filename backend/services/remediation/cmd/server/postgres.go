@@ -115,7 +115,50 @@ CREATE INDEX IF NOT EXISTS idx_incidents_detected_at ON incidents (detected_at D
 CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_incident_id ON reports (incident_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS approval_requests (
+	id TEXT PRIMARY KEY,
+	status TEXT NOT NULL,
+	request JSONB NOT NULL,
+	requested_by TEXT NOT NULL DEFAULT '',
+	requested_at TIMESTAMPTZ NOT NULL,
+	expires_at TIMESTAMPTZ NOT NULL,
+	decided_by TEXT NOT NULL DEFAULT '',
+	decided_at TIMESTAMPTZ,
+	note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests (status, requested_at DESC);
+CREATE TABLE IF NOT EXISTS safety_policy (
+	policy_id TEXT PRIMARY KEY,
+	payload JSONB NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `)
+	return err
+}
+
+func (s *Store) LoadSafetyPolicy(ctx context.Context) (*SafetyPolicy, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT payload FROM safety_policy WHERE policy_id='default'`).Scan(&raw)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var policy SafetyPolicy
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		return nil, err
+	}
+	return &policy, nil
+}
+
+func (s *Store) SaveSafetyPolicy(ctx context.Context, policy SafetyPolicy) error {
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO safety_policy (policy_id,payload,updated_at) VALUES ('default',$1::jsonb,now()) ON CONFLICT (policy_id) DO UPDATE SET payload=EXCLUDED.payload, updated_at=now()`, string(raw))
 	return err
 }
 
@@ -187,7 +230,7 @@ ON CONFLICT (id) DO UPDATE SET
 
 func (s *Store) ListActionResults(ctx context.Context, limit int) ([]ActionResult, error) {
 	rows, err := s.db.QueryContext(ctx, `
-SELECT action, target, result, message, dry_run, reason, created_at
+SELECT action, target, result, message, dry_run, reason, payload, created_at
 FROM audit_logs
 ORDER BY created_at DESC
 LIMIT $1
@@ -200,10 +243,12 @@ LIMIT $1
 	items := []ActionResult{}
 	for rows.Next() {
 		var item ActionResult
+		var payload []byte
 		var created time.Time
-		if err := rows.Scan(&item.Action, &item.Target, &item.Status, &item.Message, &item.DryRun, &item.Reason, &created); err != nil {
+		if err := rows.Scan(&item.Action, &item.Target, &item.Status, &item.Message, &item.DryRun, &item.Reason, &payload, &created); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal(payload, &item)
 		item.Timestamp = created.UTC().Format(time.RFC3339)
 		items = append(items, item)
 	}

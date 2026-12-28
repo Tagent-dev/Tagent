@@ -5,7 +5,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { getIncident, type Incident } from "@/lib/api";
 import { timeAgo } from "@/lib/utils";
-import { ArrowLeft, Loader2, WifiOff } from "lucide-react";
+import { ArrowLeft, FileWarning, Loader2, Radio, WifiOff } from "lucide-react";
+import { SeverityBadge } from "@/components/ui/SeverityBadge";
 
 export default function IncidentDetailPage() {
     const params = useParams<{ id: string }>();
@@ -13,110 +14,27 @@ export default function IncidentDetailPage() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    useEffect(() => {
-        async function fetchData() {
-            try {
-                const data = await getIncident(params.id);
-                setIncident(data);
-                setError(null);
-            } catch (e: any) {
-                setError(e.message);
-            } finally {
-                setLoading(false);
-            }
-        }
-        fetchData();
-    }, [params.id]);
+    useEffect(() => { async function fetchData() { try { setIncident(await getIncident(params.id)); setError(null); } catch (e: unknown) { setError(e instanceof Error ? e.message : "Unable to load incident"); } finally { setLoading(false); } } fetchData(); }, [params.id]);
 
-    if (loading) {
-        return (
-            <div className="flex-1 flex items-center justify-center text-zinc-500">
-                <Loader2 className="w-4 h-4 animate-spin mr-2" />Loading incident...
-            </div>
-        );
-    }
+    if (loading) return <CenteredState icon={<Loader2 className="h-5 w-5 animate-spin text-indigo-600" />} title="Loading incident" body="Gathering evidence and live cluster context…" />;
+    if (!incident) return <CenteredState icon={<WifiOff className="h-5 w-5 text-amber-600" />} title="Incident unavailable" body={error || "The requested incident could not be found."} action />;
 
-    if (!incident) {
-        return (
-            <div className="flex-1 flex flex-col items-center justify-center gap-3">
-                <WifiOff className="w-6 h-6 text-zinc-600" />
-                <p className="text-zinc-500">{error || "Incident not found"}</p>
-                <Link href="/incidents" className="text-xs text-emerald-400 hover:underline">Back to incidents</Link>
-            </div>
-        );
-    }
+    const severity = (incident.severity in { critical: 1, high: 1, medium: 1, low: 1 } ? incident.severity : "info") as "critical" | "high" | "medium" | "low";
+    const confidence = Math.round((incident.confidence || 0) * 100);
 
     return (
-        <div className="flex-1 overflow-y-auto scrollbar">
-            <header className="px-6 py-5 border-b border-zinc-800/60">
-                <Link href="/incidents" className="flex items-center gap-1.5 text-[11px] text-zinc-500 hover:text-zinc-300 mb-2">
-                    <ArrowLeft className="w-3 h-3" />Back to incidents
-                </Link>
-                <div className="flex items-start justify-between">
-                    <div>
-                        <h1 className="text-lg font-semibold text-zinc-100">{incident.title}</h1>
-                        <p className="text-[12px] text-zinc-500 font-mono mt-0.5">{incident.id} - {incident.namespace}/{incident.service} - {timeAgo(incident.startedAt)}</p>
-                    </div>
-                    <div className="flex gap-2">
-                        <span className={`px-2 py-1 text-[10px] font-semibold uppercase rounded ${incident.severity === "critical" ? "bg-red-500/10 text-red-400" : incident.severity === "high" ? "bg-orange-500/10 text-orange-400" : "bg-amber-500/10 text-amber-400"}`}>{incident.severity}</span>
-                        <span className={`px-2 py-1 text-[10px] font-medium rounded ${incident.status === "resolved" ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>{incident.status}</span>
-                    </div>
-                </div>
+        <div className="scrollbar flex-1 overflow-y-auto bg-background">
+            <header className="border-b border-border bg-white px-5 py-5 sm:px-6">
+                <Link href="/incidents" className="mb-3 inline-flex items-center gap-1.5 rounded text-xs font-medium text-slate-500 transition-colors hover:text-indigo-700 focus-visible:ring-2 focus-visible:ring-ring"><ArrowLeft className="h-3.5 w-3.5" />Back to incidents</Link>
+                <div className="flex flex-col justify-between gap-4 md:flex-row md:items-start"><div className="min-w-0"><div className="flex items-center gap-2"><FileWarning className="h-5 w-5 text-indigo-600" /><h2 className="text-xl font-semibold tracking-tight text-slate-950">{incident.title}</h2></div><p className="mt-2 font-mono text-xs text-slate-500">{incident.id} · {incident.namespace}/{incident.service} · {timeAgo(incident.startedAt)}</p></div><div className="flex gap-2"><SeverityBadge severity={severity} /><span className={`rounded-md border px-2 py-1 text-xs font-semibold capitalize ${incident.status === "resolved" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-indigo-200 bg-indigo-50 text-indigo-700"}`}>{incident.status}</span></div></div>
             </header>
 
-            <div className="px-6 py-5 space-y-5">
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                    <div className="lg:col-span-2 space-y-4">
-                        <Card title="Evidence">
-                            <div className="space-y-2 font-mono text-[11px]">
-                                {(incident.evidence || []).length === 0 ? (
-                                    <p className="text-zinc-500">No evidence returned by backend.</p>
-                                ) : incident.evidence!.map((line) => (
-                                    <div key={line} className="text-zinc-300">{line}</div>
-                                ))}
-                            </div>
-                        </Card>
-
-                        <Card title="Blast Radius">
-                            {(incident.blastRadius || []).length === 0 ? (
-                                <p className="text-[12px] text-zinc-500">No affected resources reported.</p>
-                            ) : (
-                                <div className="flex flex-wrap gap-2">
-                                    {incident.blastRadius!.map((b) => (
-                                        <span key={b} className="px-2.5 py-1 text-[11px] font-mono bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded">{b}</span>
-                                    ))}
-                                </div>
-                            )}
-                        </Card>
-                    </div>
-
-                    <div className="space-y-4">
-                        <Card title="Root Cause">
-                            <p className="text-[13px] text-zinc-300 leading-relaxed mb-3">{incident.rootCause || "Backend has not identified a root cause yet."}</p>
-                            <div className="flex items-center gap-2">
-                                <span className="text-[10px] text-zinc-500">Confidence</span>
-                                <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                                    <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${(incident.confidence || 0) * 100}%` }} />
-                                </div>
-                                <span className="text-[11px] text-emerald-400 font-mono">{Math.round((incident.confidence || 0) * 100)}%</span>
-                            </div>
-                        </Card>
-
-                        <Card title="Live Source">
-                            <p className="text-[12px] text-zinc-400">This incident is derived from the current Discovery Service cluster snapshot.</p>
-                        </Card>
-                    </div>
-                </div>
-            </div>
+            <div className="space-y-5 px-5 py-5 sm:px-6"><div className="grid grid-cols-1 gap-4 lg:grid-cols-3"><div className="space-y-4 lg:col-span-2"><Panel title="Evidence" description="Signals collected from the live cluster and monitoring sources.">{(incident.evidence || []).length === 0 ? <EmptyLine text="No evidence returned by the backend." /> : <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-6 text-slate-700">{incident.evidence!.map((line, index) => <div key={`${index}-${line}`}><span className="mr-3 text-slate-500">{String(index + 1).padStart(2, "0")}</span>{line}</div>)}</div>}</Panel><Panel title="Blast radius" description="Resources currently reported as affected by this incident.">{(incident.blastRadius || []).length === 0 ? <EmptyLine text="No affected resources reported." /> : <div className="flex flex-wrap gap-2">{incident.blastRadius!.map(b => <span key={b} className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-mono text-xs text-amber-800">{b}</span>)}</div>}</Panel></div>
+                <div className="space-y-4"><Panel title="Root cause" description="Tagent's current evidence-backed conclusion."><p className="text-sm leading-relaxed text-slate-700">{incident.rootCause || "The backend has not identified a root cause yet."}</p><div className="mt-4"><div className="mb-2 flex items-center justify-between text-xs"><span className="text-slate-500">AI confidence</span><span className="font-mono font-semibold text-emerald-700">{confidence}%</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500 transition-all duration-700" style={{ width: `${confidence}%` }} /></div></div></Panel><Panel title="Live source" description="Current data provenance."><div className="flex items-start gap-3 rounded-lg border border-indigo-100 bg-indigo-50/60 p-3"><Radio className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" /><p className="text-xs leading-relaxed text-indigo-950">This incident is derived from the current Discovery Service cluster snapshot.</p></div></Panel></div></div></div>
         </div>
     );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-    return (
-        <div className="bg-zinc-900/50 border border-zinc-800 rounded-lg">
-            <div className="px-4 py-3 border-b border-zinc-800"><h3 className="text-sm font-medium text-zinc-200">{title}</h3></div>
-            <div className="px-4 py-3">{children}</div>
-        </div>
-    );
-}
+function Panel({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) { return <section className="overflow-hidden rounded-xl border border-border bg-white shadow-card"><div className="border-b border-border px-4 py-3"><h2 className="text-sm font-semibold text-slate-900">{title}</h2>{description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}</div><div className="p-4">{children}</div></section>; }
+function EmptyLine({ text }: { text: string }) { return <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">{text}</p>; }
+function CenteredState({ icon, title, body, action }: { icon: React.ReactNode; title: string; body: string; action?: boolean }) { return <div className="flex flex-1 items-center justify-center bg-background p-6"><div className="w-full max-w-sm rounded-xl border border-border bg-white p-8 text-center shadow-card"><span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-slate-50">{icon}</span><h1 className="mt-4 text-base font-semibold text-slate-900">{title}</h1><p className="mt-1 text-sm text-slate-500">{body}</p>{action && <Link href="/incidents" className="mt-5 inline-flex rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">Back to incidents</Link>}</div></div>; }

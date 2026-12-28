@@ -19,20 +19,9 @@ interface TimelineEvent {
     color: string;
 }
 
-const FALLBACK_INSIGHTS: Insight[] = [
-    { text: "Production US-East is operating normally", sub: "No anomalies detected", confidence: 99, color: "#3fb950" },
-    { text: "No pod restart anomalies detected", sub: "Across all production clusters", confidence: 97, color: "#3fb950" },
-    { text: "Memory pressure increasing in EU-West", sub: "8% increase in last 15m", confidence: 88, color: "#f0883e" },
-    { text: "Deployment risk detected in Staging", sub: "High failure probability detected", confidence: 88, color: "#f85149" },
-    { text: "Network latency within baseline", sub: "All clusters performing normally", confidence: 99, color: "#3fb950" },
-];
+const FALLBACK_INSIGHTS: Insight[] = [];
 
-const FALLBACK_TIMELINE: TimelineEvent[] = [
-    { time: "12:31", badge: "Anomaly Detected", desc: "Memory pressure in EU-West", color: "#f85149" },
-    { time: "12:34", badge: "Root Cause Identified", desc: "Connection pool exhaustion", color: "#f0883e" },
-    { time: "12:36", badge: "Remediation Started", desc: "Scaling connection pool", color: "#a371f7" },
-    { time: "12:38", badge: "Incident Resolved", desc: "All systems normal", color: "#3fb950" },
-];
+const FALLBACK_TIMELINE: TimelineEvent[] = [];
 
 function deriveInsights(clusters: ClusterRegistration[]): Insight[] {
     if (clusters.length === 0) return [];
@@ -41,17 +30,17 @@ function deriveInsights(clusters: ClusterRegistration[]): Insight[] {
     const warning = clusters.filter(c => c.status === "warning" || (c.health_score >= 50 && c.health_score < 80));
     const critical = clusters.filter(c => c.status === "critical" || c.health_score < 50);
 
-    if (healthy.length > 0) {
-        insights.push({ text: `${healthy[0].name} is operating normally`, sub: "No anomalies detected", confidence: 99, color: "#3fb950" });
-    }
+    // Rule-based summaries of real cluster health. No model score exists, so
+    // confidence is 0 and renders as "—". Nothing is claimed that isn't measured.
     if (critical.length > 0) {
-        insights.push({ text: `Critical issue in ${critical[0].name}`, sub: `Health score: ${critical[0].health_score}`, confidence: 88, color: "#f85149" });
+        insights.push({ text: `Critical issue in ${critical[0].name}`, sub: `Health score: ${critical[0].health_score}`, confidence: 0, color: "#dc2626" });
     }
     if (warning.length > 0) {
-        insights.push({ text: `${warning[0].name} showing warnings`, sub: `${warning[0].active_incidents} active incidents`, confidence: 88, color: "#f0883e" });
+        insights.push({ text: `${warning[0].name} showing warnings`, sub: `${warning[0].active_incidents} active incidents`, confidence: 0, color: "#d97706" });
     }
-    insights.push({ text: `${healthy.length} cluster${healthy.length !== 1 ? "s" : ""} fully healthy`, sub: "Across all environments", confidence: 97, color: "#3fb950" });
-    insights.push({ text: "Fleet network within baseline", sub: "All clusters performing normally", confidence: 99, color: "#3fb950" });
+    if (clusters.length > 0) {
+        insights.push({ text: `${healthy.length} of ${clusters.length} cluster${clusters.length !== 1 ? "s" : ""} healthy`, sub: "Health score 80 or above", confidence: 0, color: "#059669" });
+    }
     return insights.slice(0, 5);
 }
 
@@ -61,7 +50,7 @@ function deriveTimeline(incidents: Incident[]): TimelineEvent[] {
     if (active.length === 0) return [];
     return active.map(inc => {
         const time = inc.startedAt ? new Date(inc.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "—";
-        const color = inc.severity === "critical" ? "#f85149" : inc.severity === "high" ? "#f0883e" : "#a371f7";
+        const color = inc.severity === "critical" ? "#dc2626" : inc.severity === "high" ? "#d97706" : "#4275dd";
         return { time, badge: inc.severity.charAt(0).toUpperCase() + inc.severity.slice(1), desc: inc.title, color };
     });
 }
@@ -87,49 +76,53 @@ export function AIFleetIntelligence() {
     }, []);
     return (
         <>
-            {/* AI Fleet Intelligence */}
-            <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-                <div className="flex items-center justify-between mb-3">
-                    <div className="flex items-center gap-2">
-                        <h3 className="text-[13px] font-semibold text-[#e6edf3]">AI Fleet Intelligence</h3>
-                        <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                            <span className="w-1 h-1 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 4px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                            <span className="text-[9px] text-[#3fb950] font-semibold">Live</span>
+            <section className="rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="ai-fleet-title">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h3 id="ai-fleet-title" className="text-sm font-semibold text-slate-900">AI Fleet Intelligence</h3>
+                        <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                            <span className="wi-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            <span className="text-xs font-semibold text-emerald-700">Live</span>
                         </div>
                     </div>
-                    <button className="text-[10px] text-[#58a6ff] hover:text-[#79c0ff]">View all</button>
+                    <button className="rounded-md px-1.5 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">View all</button>
                 </div>
                 <div className="space-y-2">
-                    {insights.map((ins, i) => (
-                        <div key={i} className="flex items-start gap-2 p-2 rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors">
-                            <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: ins.color, boxShadow: `0 0 4px ${ins.color}` }} />
-                            <div className="flex-1 min-w-0">
-                                <p className="text-[11px] text-[#e6edf3] leading-snug">{ins.text}</p>
-                                <p className="text-[10px] text-[#8b949e] mt-0.5">{ins.sub}</p>
+                    {insights.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center text-xs text-slate-500">No fleet insights are available yet.</div>
+                    ) : insights.map((ins, i) => (
+                        <div key={i} className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 transition-colors hover:border-indigo-200 hover:bg-indigo-50/40">
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: ins.color }} />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-xs font-medium leading-snug text-slate-900">{ins.text}</p>
+                                <p className="mt-0.5 text-xs text-slate-500">{ins.sub}</p>
                             </div>
-                            <span className="text-[10px] text-[#8b949e] font-mono shrink-0">Confidence <span className="font-semibold" style={{ color: ins.color }}>{ins.confidence}%</span></span>
+                            {ins.confidence > 0 && (
+                                <span className="shrink-0 text-right font-mono text-xs text-slate-500 sm:text-xs">Confidence <span className="font-semibold" style={{ color: ins.color }}>{ins.confidence}%</span></span>
+                            )}
                         </div>
                     ))}
                 </div>
-            </div>
+            </section>
 
-            {/* Active Incident Timeline */}
-            <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-                <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-[13px] font-semibold text-[#e6edf3]">Active Incident Timeline</h3>
-                    <button className="text-[10px] text-[#58a6ff] hover:text-[#79c0ff]">View all</button>
+            <section className="rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="incident-timeline-title">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                    <h3 id="incident-timeline-title" className="text-sm font-semibold text-slate-900">Active Incident Timeline</h3>
+                    <button className="rounded-md px-1.5 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">View all</button>
                 </div>
-                <div className="space-y-2">
-                    {timeline.map((ev, i) => (
-                        <div key={i} className="flex items-center gap-2.5">
-                            <span className="text-[10px] text-[#6e7681] font-mono w-10 shrink-0">{ev.time}</span>
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: ev.color, boxShadow: `0 0 4px ${ev.color}` }} />
-                            <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded" style={{ background: `${ev.color}18`, color: ev.color }}>{ev.badge}</span>
-                            <span className="text-[10.5px] text-[#8b949e] truncate">{ev.desc}</span>
+                <div className="space-y-2.5">
+                    {timeline.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-emerald-200 bg-emerald-50/60 px-3 py-6 text-center text-xs font-medium text-emerald-700">No active incidents.</div>
+                    ) : timeline.map((ev, i) => (
+                        <div key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                            <span className="w-10 shrink-0 font-mono text-xs text-slate-500">{ev.time}</span>
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: ev.color }} />
+                            <span className="rounded-md px-1.5 py-0.5 text-xs font-semibold" style={{ background: `${ev.color}12`, color: ev.color }}>{ev.badge}</span>
+                            <span className="min-w-0 basis-full pl-[60px] text-xs text-slate-500 sm:basis-auto sm:truncate sm:pl-0">{ev.desc}</span>
                         </div>
                     ))}
                 </div>
-            </div>
+            </section>
         </>
     );
 }

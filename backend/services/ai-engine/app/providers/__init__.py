@@ -1,10 +1,11 @@
-"""LLM provider implementations.
+"""LLM provider implementations. Ollama is the default; cloud is opt-in BYOK."""
 
-HARD CONSTRAINT: only local/self-hosted runtimes are allowed here.
-No cloud APIs (OpenAI, Anthropic, etc.). See doc/AI_REQUIREMENTS.md.
-"""
-
+from app.providers.azure_provider import AzureOpenAIProvider
 from app.providers.base import LLMProvider
+from app.providers.bedrock_provider import BedrockProvider
+from app.providers.cloud_provider import CloudProvider
 from app.providers.ollama_provider import OllamaProvider
+from app.providers.vertex_provider import VertexProvider
+from app.providers.vllm_provider import VLLMProvider
 
-__all__ = ["LLMProvider", "OllamaProvider"]
+__all__ = ["AzureOpenAIProvider", "BedrockProvider", "CloudProvider", "LLMProvider", "OllamaProvider", "VertexProvider", "VLLMProvider"]

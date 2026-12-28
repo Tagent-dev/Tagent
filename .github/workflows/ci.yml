@@ -15,7 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [api-gateway, discovery, monitoring, remediation, notification]
+        service:
+          [
+            api-gateway,
+            discovery,
+            monitoring,
+            remediation,
+            notification,
+            documentation,
+            cloud,
+          ]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -30,7 +39,7 @@ jobs:
         run: go build ./...
       - name: Test
         working-directory: backend/services/${{ matrix.service }}
-        run: go test ./... -v -short || true
+        run: go vet ./... && go test ./... -short
 
   lint-python:
     runs-on: ubuntu-latest
@@ -47,7 +56,7 @@ jobs:
         run: ruff check .
       - name: Test
         working-directory: backend/services/ai-engine
-        run: pytest --tb=short -q || true
+        run: pytest --tb=short -q
 
   lint-frontend:
     runs-on: ubuntu-latest
@@ -76,3 +85,7 @@ jobs:
           version: v3.14.0
       - run: helm lint helm-charts/tagent
       - run: helm template tagent helm-charts/tagent
+      - run: helm template tagent helm-charts/tagent -f helm-charts/tagent/values-production.yaml
+      - run: helm template tagent helm-charts/tagent --set ollama.gpu.enabled=true --set vllm.enabled=true
+      - name: No default passwords in rendered chart
+        run: "! helm template tagent helm-charts/tagent | grep -q tagent123"

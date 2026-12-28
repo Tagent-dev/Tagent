@@ -97,12 +97,17 @@ func TestNightGuardianSkipsProtectedNamespace(t *testing.T) {
 	}
 }
 
+var isController = true
+
 func crashLoopPod(namespace, name string, restarts int32) *corev1.Pod {
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              name,
 			Namespace:         namespace,
 			CreationTimestamp: metav1.NewTime(time.Now().Add(-10 * time.Minute)),
+			// A real crash-looping pod has a controller that recreates it. Remediation
+			// refuses to delete a pod that nothing would bring back.
+			OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: name + "-rs", UID: "rs-uid", Controller: &isController}},
 		},
 		Spec: corev1.PodSpec{
 			NodeName:   "node-1",

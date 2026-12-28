@@ -12,12 +12,13 @@ Flow:
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from app.providers import OllamaProvider
-from app.context import fetch_cluster_context
+
 from app import cache as redis_cache
+from app import cloud_secrets
+from app.context import fetch_cluster_context
+from app.provider_router import build_provider, provider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 SYSTEM_PROMPT = """You are Tagent, an AI Site Reliability Engineer for Kubernetes clusters.
 
@@ -37,6 +38,10 @@ CLUSTER DATA:
 
 class ChatRequest(BaseModel):
     message: str
+    # Optional per-request model. Must be a provider the user already connected.
+    provider: str | None = None
+    model: str | None = None
+    account: str = ""
 
 
 class ChatResponse(BaseModel):
@@ -49,11 +54,23 @@ class ChatResponse(BaseModel):
 async def chat(request: ChatRequest):
     """Answer a question about the cluster using real data + local LLM."""
 
-    # Check if Ollama is reachable
-    if not await provider.health():
+    chosen = provider
+    if request.provider and request.model:
+        # Per-request choice uses only connections the user already made.
+        if request.provider == "vertex" and request.account:
+            acct = await cloud_secrets.get_gcp_account(request.account)
+            if not acct or request.model not in acct["models"]:
+                raise HTTPException(status_code=409, detail="That model is not enabled for this Google Cloud connection")
+        try:
+            chosen = await build_provider(request.provider, request.model, request.account)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if not await chosen.health():
+            raise HTTPException(status_code=503, detail=f"{request.provider} / {request.model} is not reachable")
+    elif not await provider.health():
         raise HTTPException(
             status_code=503,
-            detail="Local LLM (Ollama) is not reachable. Make sure Ollama is running."
+            detail=provider.unavailable_message()
         )
 
     # Fetch real cluster data (with Redis cache — 15s TTL)
@@ -67,22 +84,25 @@ async def chat(request: ChatRequest):
     prompt = request.message
 
     # Check Redis cache for identical question
-    cached = await redis_cache.get_cached_chat(prompt, system)
+    # The cache key ignores the model, so per-request model choices bypass it.
+    per_request = chosen is not provider
+    cached = None if per_request else await redis_cache.get_cached_chat(prompt, system)
     if cached:
         return ChatResponse(
             response=cached,
-            model=provider.model,
+            model=chosen.model,
             context_source="cached",
         )
 
     # Ask the local LLM
-    answer = await provider.chat(prompt=prompt, system=system)
+    answer = await chosen.chat(prompt=prompt, system=system)
 
     # Cache the response (60 second TTL)
-    await redis_cache.set_cached_chat(prompt, system, answer, ttl=60)
+    if not per_request:
+        await redis_cache.set_cached_chat(prompt, system, answer, ttl=60)
 
     return ChatResponse(
         response=answer,
-        model=provider.model,
+        model=chosen.model,
         context_source="live" if "live scan" in context else "no-data",
     )

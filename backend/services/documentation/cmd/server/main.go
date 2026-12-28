@@ -86,15 +86,31 @@ func main() {
 		c.JSON(200, report)
 	})
 
-	// Get report as HTML (for PDF rendering)
+	// Printable HTML view of a report.
+	router.GET("/reports/:id/html", func(c *gin.Context) {
+		report := getReport(c.Param("id"))
+		if report == nil {
+			c.JSON(404, gin.H{"error": "report not found"})
+			return
+		}
+		c.Data(200, "text/html; charset=utf-8", []byte(renderReportHTML(report)))
+	})
+
+	// Report as a PDF file.
 	router.GET("/reports/:id/pdf", func(c *gin.Context) {
 		report := getReport(c.Param("id"))
 		if report == nil {
 			c.JSON(404, gin.H{"error": "report not found"})
 			return
 		}
-		html := renderReportHTML(report)
-		c.Data(200, "text/html", []byte(html))
+		data, err := renderReportPDF(report)
+		if err != nil {
+			log.Printf("pdf render failed for %s: %v", report.ID, err)
+			c.JSON(500, gin.H{"error": "could not render the PDF"})
+			return
+		}
+		c.Header("Content-Disposition", `attachment; filename="report-`+report.ID+`.pdf"`)
+		c.Data(200, "application/pdf", data)
 	})
 
 	// Generate a new report (uses AI Engine for summary)

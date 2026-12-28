@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { getPlatformMode } from "./platform-mode";
+import { DEMO_CHANGE_EVENT } from "./demo/data";
 import { tagentWS, type WSEvent, type EventType } from "./websocket";
 
 /**
@@ -15,6 +17,12 @@ export function useTagentWS(filterType?: EventType) {
     const [connected, setConnected] = useState(false);
 
     useEffect(() => {
+        if (getPlatformMode() === "demo") {
+            setConnected(true);
+            const onDemoChange = () => setEvents(previous => [{ type: filterType || "metric", payload: { source: "demo" }, timestamp: new Date().toISOString() }, ...previous].slice(0, 100));
+            window.addEventListener(DEMO_CHANGE_EVENT, onDemoChange);
+            return () => window.removeEventListener(DEMO_CHANGE_EVENT, onDemoChange);
+        }
         tagentWS.connect();
 
         const unsubscribe = tagentWS.subscribe((event) => {

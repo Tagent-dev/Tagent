@@ -1,0 +1,150 @@
+{{- if .Values.cloud.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-cloud
+  namespace: {{ .Release.Namespace }}
+  {{- $aws := .Values.cloud.aws.principalArn }}
+  {{- $azure := and .Values.cloud.azure .Values.cloud.azure.clientId }}
+  {{- $gcp := and .Values.cloud.gcp .Values.cloud.gcp.serviceAccount }}
+  {{- if or $aws $azure $gcp }}
+  annotations:
+    {{- with $aws }}
+    # EKS IRSA: the pod gets this role's credentials. No static AWS keys.
+    eks.amazonaws.com/role-arn: {{ . | quote }}
+    {{- end }}
+    {{- with $azure }}
+    # AKS workload identity: Entra tokens without keys.
+    azure.workload.identity/client-id: {{ . | quote }}
+    {{- end }}
+    {{- with $gcp }}
+    # GKE Workload Identity: the pod acts as this Google service account.
+    iam.gke.io/gcp-service-account: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+---
+# Read-only access to nodes: spec.providerID tells Tagent which cloud,
+# account/subscription/project and region it is installed in.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-cloud-host
+rules:
+- apiGroups: [""]
+  resources: ["nodes"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-cloud-host
+subjects:
+- kind: ServiceAccount
+  name: {{ .Release.Name }}-cloud
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: ClusterRole
+  name: {{ .Release.Name }}-cloud-host
+  apiGroup: rbac.authorization.k8s.io
+---
+# Only Tagent's AWS account Secrets in this namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ .Release.Name }}-cloud-accounts
+  namespace: {{ .Release.Namespace }}
+rules:
+# create/list cannot be limited by name in Kubernetes RBAC; the service only
+# touches Secrets labelled tagent.ai/component=cloud-account and named tagent-cloud-aws-*.
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ .Release.Name }}-cloud-accounts
+  namespace: {{ .Release.Namespace }}
+subjects:
+- kind: ServiceAccount
+  name: {{ .Release.Name }}-cloud
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  kind: Role
+  name: {{ .Release.Name }}-cloud-accounts
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-cloud
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cloud
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "cloud") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "cloud") | nindent 8 }}
+        {{- if and .Values.cloud.azure .Values.cloud.azure.clientId }}
+        # AKS workload identity webhook injects AZURE_CLIENT_ID / TENANT_ID / token file.
+        azure.workload.identity/use: "true"
+        {{- end }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}-cloud
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+      - name: cloud
+        image: "{{ .Values.cloud.image.repository }}:{{ .Values.cloud.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.cloud.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8087
+        env:
+        - name: PORT
+          value: "8087"
+        - name: TAGENT_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: AWS_PRINCIPAL_ARN
+          value: {{ .Values.cloud.aws.principalArn | default "" | quote }}
+        - name: AWS_CONNECTOR_TEMPLATE_URL
+          value: {{ .Values.cloud.aws.connectorTemplateUrl | default "" | quote }}
+        - name: AWS_SELF_ROLE_ARN
+          value: {{ .Values.cloud.aws.selfRoleArn | default "" | quote }}
+        livenessProbe:
+          httpGet: { path: /health, port: http }
+          periodSeconds: 15
+        readinessProbe:
+          httpGet: { path: /health, port: http }
+          periodSeconds: 10
+        resources:
+          {{- toYaml .Values.cloud.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-cloud
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8087
+    targetPort: 8087
+  selector:
+    {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "cloud") | nindent 4 }}
+{{- end }}

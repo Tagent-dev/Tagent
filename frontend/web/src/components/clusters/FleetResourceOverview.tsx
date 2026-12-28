@@ -30,9 +30,9 @@ function deriveMetrics(metrics: MetricsSummary | null, network: NetworkMetrics |
     const mem = metrics ? Math.round(metrics.cluster_memory_percent) : 0;
     const netBandwidth = network?.total_bandwidth || "—";
     return [
-        { label: "CPU Utilization", value: `${cpu}%`, change: cpu > 70 ? `+${cpu - 60}%` : `${cpu - 50}%`, changeColor: cpu > 70 ? "#f0883e" : "#3fb950", sparkColor: "#22d3ee", sparkPoints: generateSparkPoints(cpu) },
-        { label: "Memory Utilization", value: `${mem}%`, change: mem > 70 ? `+${mem - 60}%` : `${mem - 50}%`, changeColor: mem > 70 ? "#f0883e" : "#3fb950", sparkColor: "#a371f7", sparkPoints: generateSparkPoints(mem) },
-        { label: "Network I/O", value: netBandwidth, change: network ? `↑${formatBytesShort(network.transmit_bytes_per_sec)} ↓${formatBytesShort(network.receive_bytes_per_sec)}` : "—", changeColor: "#3fb950", sparkColor: "#3fb950", sparkPoints: generateSparkPoints(50) },
+        { label: "CPU Utilization", value: `${cpu}%`, change: cpu > 70 ? `+${cpu - 60}%` : `${cpu - 50}%`, changeColor: cpu > 70 ? "#d97706" : "#059669", sparkColor: "#2563eb", sparkPoints: generateSparkPoints(cpu) },
+        { label: "Memory Utilization", value: `${mem}%`, change: mem > 70 ? `+${mem - 60}%` : `${mem - 50}%`, changeColor: mem > 70 ? "#d97706" : "#059669", sparkColor: "#4275dd", sparkPoints: generateSparkPoints(mem) },
+        { label: "Network I/O", value: netBandwidth, change: network ? `↑${formatBytesShort(network.transmit_bytes_per_sec)} ↓${formatBytesShort(network.receive_bytes_per_sec)}` : "—", changeColor: "#059669", sparkColor: "#059669", sparkPoints: generateSparkPoints(50) },
     ];
 }
 
@@ -61,39 +61,42 @@ export function FleetResourceOverview() {
         return () => clearInterval(interval);
     }, []);
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                    <h3 className="text-[13px] font-semibold text-[#e6edf3]">Fleet Resource Overview</h3>
-                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                        <span className="w-1 h-1 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 4px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                        <span className="text-[9px] text-[#3fb950] font-semibold">Live</span>
-                    </div>
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="resource-overview-title">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+                <h3 id="resource-overview-title" className="text-sm font-semibold text-slate-900">Fleet Resource Overview</h3>
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                    <span className="wi-live-pulse h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    <span className="text-xs font-semibold text-emerald-700">Live</span>
                 </div>
             </div>
-            <div className="space-y-3">
-                {metrics.map((m, i) => (
-                    <div key={i}>
-                        <div className="flex items-baseline justify-between mb-1">
-                            <span className="text-[10.5px] text-[#8b949e]">{m.label}</span>
-                            <div className="flex items-baseline gap-2">
-                                <span className="text-[16px] font-bold text-[#e6edf3] font-mono">{m.value}</span>
-                                <span className="text-[10px] font-semibold" style={{ color: m.changeColor }}>{m.change}</span>
+            {metrics.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-8 text-center text-xs text-slate-500">Resource metrics are not available yet.</div>
+            ) : (
+                <div className="space-y-4">
+                    {metrics.map((m, i) => (
+                        <div key={i}>
+                            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+                                <span className="text-xs text-slate-500">{m.label}</span>
+                                <div className="flex items-baseline gap-2">
+                                    <span className="font-mono text-base font-bold text-slate-900">{m.value}</span>
+                                    <span className="text-xs font-semibold" style={{ color: m.changeColor }}>{m.change}</span>
+                                </div>
                             </div>
+                            <svg width="100%" height="22" viewBox="0 0 100 18" preserveAspectRatio="none" role="img" aria-label={`${m.label}: ${m.value}`}>
+                                <defs>
+                                    <linearGradient id={`fr-${i}`} x1="0%" y1="0%" x2="0%" y2="100%">
+                                        <stop offset="0%" stopColor={m.sparkColor} stopOpacity="0.2" />
+                                        <stop offset="100%" stopColor={m.sparkColor} stopOpacity="0" />
+                                    </linearGradient>
+                                </defs>
+                                <line x1="0" x2="100" y1="17" y2="17" stroke="#e2e8f0" strokeWidth="0.6" />
+                                <polygon points={`${m.sparkPoints} 100,18 0,18`} fill={`url(#fr-${i})`} />
+                                <polyline points={m.sparkPoints} fill="none" stroke={m.sparkColor} strokeWidth="1.5" strokeLinecap="round" />
+                            </svg>
                         </div>
-                        <svg width="100%" height="20" viewBox="0 0 100 18" preserveAspectRatio="none">
-                            <defs>
-                                <linearGradient id={`fr-${i}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                                    <stop offset="0%" stopColor={m.sparkColor} stopOpacity="0.4" />
-                                    <stop offset="100%" stopColor={m.sparkColor} stopOpacity="0" />
-                                </linearGradient>
-                            </defs>
-                            <polygon points={`${m.sparkPoints} 100,18 0,18`} fill={`url(#fr-${i})`} />
-                            <polyline points={m.sparkPoints} fill="none" stroke={m.sparkColor} strokeWidth="1.5" strokeLinecap="round" />
-                        </svg>
-                    </div>
-                ))}
-            </div>
-        </div>
+                    ))}
+                </div>
+            )}
+        </section>
     );
 }

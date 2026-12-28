@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Tagent connector role. Lets the Tagent pod assume this role (with an External ID)
+  and manage only CloudFormation stacks named tagent-* and IAM roles under /tagent/.
+Parameters:
+  TagentPrincipalArn:
+    Type: String
+    Description: IAM role ARN of the Tagent pod (EKS IRSA / Pod Identity role).
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: External ID shown in the Tagent UI.
+Resources:
+  TagentConnectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: tagent-connector
+      Path: /tagent/
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TagentPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: tagent-stack-management
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:DeleteStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:*:${AWS::AccountId}:stack/tagent-*/*
+              - Effect: Allow
+                Action: cloudformation:ListStacks
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:UpdateAssumeRolePolicy
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/tagent/*
+Outputs:
+  RoleArn:
+    Description: Paste this into Tagent.
+    Value: !GetAtt TagentConnectorRole.Arn

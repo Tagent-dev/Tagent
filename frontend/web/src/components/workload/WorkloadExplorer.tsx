@@ -27,8 +27,8 @@ function mapPodToRow(p: PodInfo): Pod {
     const cpuPercent = cpuReq > 0 ? Math.round((cpuUsed / cpuReq) * 100) : 0;
     const memPercent = memReq > 0 ? Math.round((memUsed / memReq) * 100) : 0;
 
-    const cpuColor = cpuPercent > 80 ? "#f85149" : cpuPercent > 60 ? "#f0883e" : "#3fb950";
-    const memColor = memPercent > 80 ? "#f85149" : memPercent > 60 ? "#f0883e" : "#3fb950";
+    const cpuColor = cpuPercent > 80 ? "#dc2626" : cpuPercent > 60 ? "#d97706" : "#059669";
+    const memColor = memPercent > 80 ? "#dc2626" : memPercent > 60 ? "#d97706" : "#059669";
 
     const healthScore = Math.max(0, 100 - (p.restarts * 5) - (cpuPercent > 80 ? 20 : 0) - (memPercent > 80 ? 15 : 0) - (p.status !== "Running" ? 40 : 0));
     const risk: Pod["risk"] = healthScore >= 80 ? "Low" : healthScore >= 60 ? "Medium" : healthScore >= 40 ? "High" : "Critical";
@@ -36,12 +36,14 @@ function mapPodToRow(p: PodInfo): Pod {
     const status: Pod["status"] = p.status === "Running" ? "Running" : p.status === "Pending" ? "Pending" : "Restarting";
 
     let aiText = "Stable";
-    let aiColor = "#3fb950";
+    let aiColor = "#059669";
     let aiConfidence = 94;
-    if (p.restarts > 5) { aiText = "CrashLoopBackOff"; aiColor = "#f85149"; aiConfidence = 89; }
-    else if (cpuPercent > 80) { aiText = "High CPU pressure"; aiColor = "#f85149"; aiConfidence = 87; }
-    else if (memPercent > 75) { aiText = "Memory growing fast"; aiColor = "#f0883e"; aiConfidence = 91; }
-    else if (p.status === "Pending") { aiText = "Pending"; aiColor = "#f0883e"; aiConfidence = 92; }
+    if (p.restarts > 5) { aiText = "CrashLoopBackOff"; aiColor = "#dc2626"; aiConfidence = 89; }
+    else if (p.restarts > 3) { aiText = "High restart rate"; aiColor = "#dc2626"; aiConfidence = 86; }
+    else if (cpuPercent > 80) { aiText = "High CPU pressure"; aiColor = "#dc2626"; aiConfidence = 87; }
+    else if (memPercent > 75) { aiText = "Memory growing fast"; aiColor = "#d97706"; aiConfidence = 91; }
+    else if (p.status === "Pending") { aiText = "Scheduling issue"; aiColor = "#d97706"; aiConfidence = 92; }
+    else if (p.status !== "Running") { aiText = "Unhealthy"; aiColor = "#dc2626"; aiConfidence = 88; }
 
     return {
         name: p.name,
@@ -50,20 +52,24 @@ function mapPodToRow(p: PodInfo): Pod {
         status,
         cpu: { percent: `${cpuPercent}%`, cores: p.cpu_used || "—", spark: generateSpark(cpuPercent), color: cpuColor },
         memory: { percent: `${memPercent}%`, size: p.memory_used || "—", spark: generateSpark(memPercent), color: memColor },
-        restarts: { count: p.restarts, bars: generateBars(p.restarts), color: p.restarts > 3 ? "#f85149" : p.restarts > 0 ? "#f0883e" : "#3fb950" },
+        restarts: { count: p.restarts, bars: generateBars(p.restarts), color: p.restarts > 3 ? "#dc2626" : p.restarts > 0 ? "#d97706" : "#059669" },
         healthScore,
         risk,
         aiAnalysis: { text: aiText, color: aiColor, confidence: aiConfidence },
     };
 }
 
+// No per-pod history yet: draw the real current value as a flat line, and
+// restarts as a single bar, instead of invented variation.
 function generateSpark(value: number): number[] {
-    const base = Math.max(2, Math.floor(value / 10));
-    return Array.from({ length: 10 }, (_, i) => Math.max(1, base + ((i * 3 + value) % 5) - 2));
+    const h = Math.max(1, Math.min(18, Math.round((value / 100) * 18)));
+    return Array.from({ length: 10 }, () => h);
 }
 
 function generateBars(restarts: number): number[] {
-    return Array.from({ length: 8 }, (_, i) => Math.max(1, Math.min(18, restarts + ((i * 7 + 3) % 6))));
+    const bars = Array.from({ length: 8 }, () => 0);
+    if (restarts > 0) bars[7] = Math.min(18, restarts);
+    return bars;
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -130,14 +136,14 @@ export function WorkloadExplorer() {
     const isCol = (c: string) => visibleCols.includes(c);
 
     return (
-        <div className="rounded-[10px] border border-[#21262d] bg-[#161b22] p-3.5">
+        <div className="rounded-[10px] border border-[#e2e8f0] bg-[#ffffff] p-3.5">
             {/* Header + Filters */}
             <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
-                <h3 className="text-[14px] font-semibold text-[#e6edf3]">Workload Explorer</h3>
+                <h3 className="text-[14px] font-semibold text-[#0f172a]">Workload Explorer</h3>
                 <div className="flex items-center gap-1.5 flex-wrap">
                     {/* Search */}
                     <div className="relative">
-                        <svg className="absolute left-2.5 top-1/2 -translate-y-1/2" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6e7681" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <svg className="absolute left-2.5 top-1/2 -translate-y-1/2" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <circle cx="11" cy="11" r="8" />
                             <line x1="21" y1="21" x2="16.65" y2="16.65" />
                         </svg>
@@ -145,7 +151,7 @@ export function WorkloadExplorer() {
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             placeholder="Search pods..."
-                            className="w-[180px] h-7 pl-8 pr-3 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#e6edf3] placeholder:text-[#6e7681] focus:outline-none focus:border-[#58a6ff]/50"
+                            className="w-[180px] h-7 pl-8 pr-3 rounded-md bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#0f172a] placeholder:text-[#94a3b8] focus:outline-none focus:border-[#2861d5]/50"
                         />
                     </div>
                     <Dropdown
@@ -200,8 +206,8 @@ export function WorkloadExplorer() {
                         onChange={setVisibleCols}
                         width={180}
                     />
-                    <div className="flex items-center gap-1 px-2 h-7 rounded-md bg-[#0d1117] border border-[#30363d]">
-                        <span className="text-[10px] text-[#6e7681] font-medium">Group by:</span>
+                    <div className="flex items-center gap-1 px-2 h-7 rounded-md bg-[#f8fafc] border border-[#cbd5e1]">
+                        <span className="text-xs text-[#94a3b8] font-medium">Group by:</span>
                         <Dropdown
                             label="None"
                             value={groupBy}
@@ -215,11 +221,11 @@ export function WorkloadExplorer() {
                             width={130}
                         />
                     </div>
-                    <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#0d1117] border border-[#30363d]">
+                    <div className="flex items-center gap-0.5 p-0.5 rounded-md bg-[#f8fafc] border border-[#cbd5e1]">
                         <button
                             onClick={() => setView("list")}
                             title="List view"
-                            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${view === "list" ? "bg-[#1f6feb]/20 text-[#58a6ff]" : "text-[#6e7681] hover:text-[#e6edf3]"}`}
+                            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${view === "list" ? "bg-[#2861d5]/20 text-[#2861d5]" : "text-[#94a3b8] hover:text-[#0f172a]"}`}
                         >
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <line x1="8" y1="6" x2="21" y2="6" />
@@ -233,7 +239,7 @@ export function WorkloadExplorer() {
                         <button
                             onClick={() => setView("grid")}
                             title="Grid view"
-                            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${view === "grid" ? "bg-[#1f6feb]/20 text-[#58a6ff]" : "text-[#6e7681] hover:text-[#e6edf3]"}`}
+                            className={`w-6 h-6 rounded flex items-center justify-center transition-colors ${view === "grid" ? "bg-[#2861d5]/20 text-[#2861d5]" : "text-[#94a3b8] hover:text-[#0f172a]"}`}
                         >
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                 <rect x="3" y="3" width="7" height="7" />
@@ -249,10 +255,10 @@ export function WorkloadExplorer() {
             {/* Empty state */}
             {filtered.length === 0 && (
                 <div className="py-12 text-center">
-                    <p className="text-[12px] text-[#8b949e]">No pods match the current filters.</p>
+                    <p className="text-xs text-[#64748b]">No pods match the current filters.</p>
                     <button
                         onClick={() => { setSearch(""); setNamespace("all"); setStatus("all"); setRisk("all"); }}
-                        className="mt-2 text-[11px] text-[#58a6ff] hover:text-[#79c0ff]"
+                        className="mt-2 text-xs text-[#2861d5] hover:text-[#214fb8]"
                     >
                         Clear filters
                     </button>
@@ -264,24 +270,24 @@ export function WorkloadExplorer() {
                 <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-left">
                         <thead>
-                            <tr className="border-b border-[#21262d]">
-                                <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Pod</th>
-                                {isCol("namespace") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Namespace</th>}
-                                {isCol("status") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Status</th>}
-                                {isCol("cpu") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">CPU</th>}
-                                {isCol("memory") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Memory</th>}
-                                {isCol("restarts") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Restarts (15m)</th>}
-                                {isCol("health") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Health Score</th>}
-                                {isCol("risk") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">Risk Level</th>}
-                                {isCol("ai") && <th className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e]">AI Analysis</th>}
+                            <tr className="border-b border-[#e2e8f0]">
+                                <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Pod</th>
+                                {isCol("namespace") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Namespace</th>}
+                                {isCol("status") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Status</th>}
+                                {isCol("cpu") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">CPU</th>}
+                                {isCol("memory") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Memory</th>}
+                                {isCol("restarts") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Restarts (15m)</th>}
+                                {isCol("health") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Health Score</th>}
+                                {isCol("risk") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">Risk Level</th>}
+                                {isCol("ai") && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wider text-[#64748b]">AI Analysis</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {groups.flatMap((g, gi) => [
                                 ...(g.key ? [
-                                    <tr key={`group-${gi}`} className="bg-[#0d1117]/60">
-                                        <td colSpan={ALL_COLUMNS.length + 1} className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-[#8b949e] font-semibold">
-                                            {g.key} <span className="text-[#6e7681] font-normal">({g.rows.length})</span>
+                                    <tr key={`group-${gi}`} className="bg-[#f8fafc]/60">
+                                        <td colSpan={ALL_COLUMNS.length + 1} className="px-3 py-1.5 text-xs uppercase tracking-wider text-[#64748b] font-semibold">
+                                            {g.key} <span className="text-[#94a3b8] font-normal">({g.rows.length})</span>
                                         </td>
                                     </tr>
                                 ] : []),
@@ -310,28 +316,28 @@ export function WorkloadExplorer() {
 }
 
 function PodCard({ pod }: { pod: Pod }) {
-    const statusColor = pod.status === "Running" ? "#3fb950" : pod.status === "Pending" ? "#f0883e" : "#f85149";
-    const healthColor = pod.healthScore >= 80 ? "#3fb950" : pod.healthScore >= 60 ? "#f0883e" : pod.healthScore >= 40 ? "#f0883e" : "#f85149";
+    const statusColor = pod.status === "Running" ? "#059669" : pod.status === "Pending" ? "#d97706" : "#dc2626";
+    const healthColor = pod.healthScore >= 80 ? "#059669" : pod.healthScore >= 60 ? "#d97706" : pod.healthScore >= 40 ? "#d97706" : "#dc2626";
     return (
-        <div className="rounded-md border border-[#21262d] bg-[#0d1117] p-3 hover:border-[#30363d] transition-colors">
+        <div className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 hover:border-[#cbd5e1] transition-colors">
             <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
-                    <p className="text-[11px] font-mono font-semibold text-[#e6edf3] truncate">{pod.name}</p>
-                    <p className="text-[10px] text-[#6e7681] mt-0.5">{pod.namespace} · {pod.type}</p>
+                    <p className="text-xs font-mono font-semibold text-[#0f172a] truncate">{pod.name}</p>
+                    <p className="text-xs text-[#94a3b8] mt-0.5">{pod.namespace} · {pod.type}</p>
                 </div>
-                <div className="w-7 h-7 rounded-full flex items-center justify-center text-[10.5px] font-bold font-mono shrink-0" style={{ border: `2px solid ${healthColor}`, color: healthColor, background: `${healthColor}10` }}>
+                <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono shrink-0" style={{ border: `2px solid ${healthColor}`, color: healthColor, background: `${healthColor}10` }}>
                     {pod.healthScore}
                 </div>
             </div>
-            <div className="flex items-center gap-3 text-[10.5px]">
+            <div className="flex items-center gap-3 text-xs">
                 <span className="inline-flex items-center gap-1 font-medium" style={{ color: statusColor }}>
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: statusColor, boxShadow: `0 0 4px ${statusColor}` }} />
                     {pod.status}
                 </span>
-                <span className="text-[#8b949e]">CPU <span className="font-mono" style={{ color: pod.cpu.color }}>{pod.cpu.percent}</span></span>
-                <span className="text-[#8b949e]">MEM <span className="font-mono" style={{ color: pod.memory.color }}>{pod.memory.percent}</span></span>
+                <span className="text-[#64748b]">CPU <span className="font-mono" style={{ color: pod.cpu.color }}>{pod.cpu.percent}</span></span>
+                <span className="text-[#64748b]">MEM <span className="font-mono" style={{ color: pod.memory.color }}>{pod.memory.percent}</span></span>
             </div>
-            <p className="mt-1.5 text-[10.5px] font-medium" style={{ color: pod.aiAnalysis.color }}>{pod.aiAnalysis.text}</p>
+            <p className="mt-1.5 text-xs font-medium" style={{ color: pod.aiAnalysis.color }}>{pod.aiAnalysis.text}</p>
         </div>
     );
 }
@@ -340,44 +346,44 @@ function PodCard({ pod }: { pod: Pod }) {
 
 function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visibleCols: string[] }) {
     const isCol = (c: string) => visibleCols.includes(c);
-    const statusColor = pod.status === "Running" ? "#3fb950" : pod.status === "Pending" ? "#f0883e" : "#f85149";
+    const statusColor = pod.status === "Running" ? "#059669" : pod.status === "Pending" ? "#d97706" : "#dc2626";
 
     const riskStyle = {
-        Low: { bg: "rgba(63,185,80,0.1)", color: "#3fb950", border: "rgba(63,185,80,0.3)" },
-        Medium: { bg: "rgba(240,136,62,0.1)", color: "#f0883e", border: "rgba(240,136,62,0.3)" },
-        High: { bg: "rgba(248,81,73,0.1)", color: "#f85149", border: "rgba(248,81,73,0.3)" },
+        Low: { bg: "rgba(63,185,80,0.1)", color: "#059669", border: "rgba(63,185,80,0.3)" },
+        Medium: { bg: "rgba(240,136,62,0.1)", color: "#d97706", border: "rgba(240,136,62,0.3)" },
+        High: { bg: "rgba(248,81,73,0.1)", color: "#dc2626", border: "rgba(248,81,73,0.3)" },
         Critical: { bg: "rgba(248,81,73,0.18)", color: "#ff7b72", border: "rgba(248,81,73,0.5)" },
     }[pod.risk];
 
-    const healthColor = pod.healthScore >= 80 ? "#3fb950"
-        : pod.healthScore >= 60 ? "#f0883e"
-            : pod.healthScore >= 40 ? "#f0883e"
-                : "#f85149";
+    const healthColor = pod.healthScore >= 80 ? "#059669"
+        : pod.healthScore >= 60 ? "#d97706"
+            : pod.healthScore >= 40 ? "#d97706"
+                : "#dc2626";
 
     return (
         <tr
-            className={`hover:bg-white/[0.025] transition-colors ${!isLast ? "border-b border-[#21262d]" : ""}`}
+            className={`hover:bg-white/[0.025] transition-colors ${!isLast ? "border-b border-[#e2e8f0]" : ""}`}
         >
             {/* Pod */}
             <td className="px-3 py-2.5">
                 <div className="flex items-center gap-2.5">
                     <div className="w-6 h-6 rounded flex items-center justify-center shrink-0" style={{ background: "rgba(88,166,255,0.12)", border: "1px solid rgba(88,166,255,0.3)" }}>
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2861d5" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
                             <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
                             <line x1="12" y1="22.08" x2="12" y2="12" />
                         </svg>
                     </div>
                     <div className="min-w-0">
-                        <p className="text-[12px] text-[#e6edf3] font-mono font-medium truncate">{pod.name}</p>
-                        <p className="text-[10px] text-[#6e7681]">{pod.type}</p>
+                        <p className="text-xs text-[#0f172a] font-mono font-medium truncate">{pod.name}</p>
+                        <p className="text-xs text-[#94a3b8]">{pod.type}</p>
                     </div>
                 </div>
             </td>
-            {isCol("namespace") && <td className="px-3 py-2.5 text-[11.5px] text-[#8b949e] font-mono">{pod.namespace}</td>}
+            {isCol("namespace") && <td className="px-3 py-2.5 text-xs text-[#64748b] font-mono">{pod.namespace}</td>}
             {isCol("status") && (
                 <td className="px-3 py-2.5">
-                    <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: statusColor }}>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: statusColor }}>
                         <span
                             className={`w-1.5 h-1.5 rounded-full ${pod.status !== "Running" ? "wi-live-dot" : ""}`}
                             style={{ background: statusColor, boxShadow: `0 0 4px ${statusColor}` }}
@@ -390,8 +396,8 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
                 <td className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
                         <div>
-                            <p className="text-[11.5px] font-mono font-semibold" style={{ color: pod.cpu.color }}>{pod.cpu.percent}</p>
-                            <p className="text-[10px] text-[#6e7681] font-mono">{pod.cpu.cores}</p>
+                            <p className="text-xs font-mono font-semibold" style={{ color: pod.cpu.color }}>{pod.cpu.percent}</p>
+                            <p className="text-xs text-[#94a3b8] font-mono">{pod.cpu.cores}</p>
                         </div>
                         {pod.cpu.spark.length > 0 && <MiniLineChart data={pod.cpu.spark} color={pod.cpu.color} />}
                     </div>
@@ -401,8 +407,8 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
                 <td className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
                         <div>
-                            <p className="text-[11.5px] font-mono font-semibold" style={{ color: pod.memory.color }}>{pod.memory.percent}</p>
-                            <p className="text-[10px] text-[#6e7681] font-mono">{pod.memory.size}</p>
+                            <p className="text-xs font-mono font-semibold" style={{ color: pod.memory.color }}>{pod.memory.percent}</p>
+                            <p className="text-xs text-[#94a3b8] font-mono">{pod.memory.size}</p>
                         </div>
                         {pod.memory.spark.length > 0 && <MiniLineChart data={pod.memory.spark} color={pod.memory.color} />}
                     </div>
@@ -411,7 +417,7 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
             {isCol("restarts") && (
                 <td className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
-                        <span className="text-[12px] font-mono font-semibold" style={{ color: pod.restarts.color }}>{pod.restarts.count}</span>
+                        <span className="text-xs font-mono font-semibold" style={{ color: pod.restarts.color }}>{pod.restarts.count}</span>
                         <MiniBarChart data={pod.restarts.bars} color={pod.restarts.color} />
                     </div>
                 </td>
@@ -419,7 +425,7 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
             {isCol("health") && (
                 <td className="px-3 py-2.5">
                     <div
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-[10.5px] font-bold font-mono"
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold font-mono"
                         style={{
                             border: `2px solid ${healthColor}`,
                             color: healthColor,
@@ -433,7 +439,7 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
             {isCol("risk") && (
                 <td className="px-3 py-2.5">
                     <span
-                        className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold"
+                        className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold"
                         style={{
                             background: riskStyle.bg,
                             color: riskStyle.color,
@@ -448,16 +454,16 @@ function PodRow({ pod, isLast, visibleCols }: { pod: Pod; isLast: boolean; visib
                 <td className="px-3 py-2.5">
                     <div className="flex items-start gap-1.5">
                         <div>
-                            <p className="text-[11.5px] font-medium" style={{ color: pod.aiAnalysis.color }}>{pod.aiAnalysis.text}</p>
-                            <p className="text-[10px] text-[#6e7681] font-mono">Confidence {pod.aiAnalysis.confidence}%</p>
+                            <p className="text-xs font-medium" style={{ color: pod.aiAnalysis.color }}>{pod.aiAnalysis.text}</p>
+                            <p className="text-xs text-[#94a3b8] font-mono">Confidence {pod.aiAnalysis.confidence}%</p>
                         </div>
                         {pod.aiAnalysis.icon === "refresh" ? (
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#a371f7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mt-0.5">
                                 <polyline points="23 4 23 10 17 10" />
                                 <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
                             </svg>
                         ) : (
-                            <svg width="11" height="11" viewBox="0 0 24 24" fill="#a371f7" className="mt-0.5">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="#7c3aed" className="mt-0.5">
                                 <path d="M12 0L14 9L24 12L14 15L12 24L10 15L0 12L10 9Z" />
                             </svg>
                         )}
@@ -518,7 +524,7 @@ function MiniBarChart({ data, color }: { data: number[]; color: string }) {
 
 function FilterButton({ children }: { children: React.ReactNode }) {
     return (
-        <button className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors">
+        <button className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#f8fafc] border border-[#cbd5e1] text-xs text-[#64748b] hover:text-[#0f172a] hover:border-[#94a3b8] transition-colors">
             {children}
             <svg width="9" height="9" viewBox="0 0 12 12" fill="none">
                 <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

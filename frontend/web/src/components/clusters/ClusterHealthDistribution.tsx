@@ -20,10 +20,10 @@ function deriveSegments(clusters: ClusterRegistration[]): Segment[] {
     const critical = clusters.filter(c => c.health_score < 50).length;
     const unknown = Math.max(0, total - healthy - warning - critical);
     return [
-        { label: "Healthy", count: healthy, percent: total > 0 ? Math.round((healthy / total) * 100) : 0, color: "#3fb950" },
-        { label: "Warning", count: warning, percent: total > 0 ? Math.round((warning / total) * 100) : 0, color: "#f0883e" },
-        { label: "Critical", count: critical, percent: total > 0 ? Math.round((critical / total) * 100) : 0, color: "#f85149" },
-        { label: "Unknown", count: unknown, percent: total > 0 ? Math.round((unknown / total) * 100) : 0, color: "#6e7681" },
+        { label: "Healthy", count: healthy, percent: total > 0 ? Math.round((healthy / total) * 100) : 0, color: "#059669" },
+        { label: "Warning", count: warning, percent: total > 0 ? Math.round((warning / total) * 100) : 0, color: "#d97706" },
+        { label: "Critical", count: critical, percent: total > 0 ? Math.round((critical / total) * 100) : 0, color: "#dc2626" },
+        { label: "Unknown", count: unknown, percent: total > 0 ? Math.round((unknown / total) * 100) : 0, color: "#64748b" },
     ];
 }
 
@@ -55,44 +55,45 @@ export function ClusterHealthDistribution() {
     });
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <h3 className="text-[13px] font-semibold text-[#e6edf3] mb-3">Cluster Health Distribution</h3>
-            <div className="flex items-center gap-4">
-                {/* Donut */}
-                <div className="relative shrink-0">
-                    <svg width="100" height="100" viewBox="0 0 100 100">
-                        <circle cx="50" cy="50" r={r} fill="none" stroke="#21262d" strokeWidth="8" />
-                        {arcs.map((arc, i) => (
-                            <circle
-                                key={i}
-                                cx="50" cy="50" r={r}
-                                fill="none"
-                                stroke={arc.color}
-                                strokeWidth="8"
-                                strokeLinecap="round"
-                                strokeDasharray={`${arc.length} ${c - arc.length}`}
-                                strokeDashoffset={arc.startOffset}
-                                transform="rotate(-90 50 50)"
-                                style={{ filter: `drop-shadow(0 0 3px ${arc.color})` }}
-                            />
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="health-distribution-title">
+            <h3 id="health-distribution-title" className="mb-4 text-sm font-semibold text-slate-900">Cluster Health Distribution</h3>
+            {total === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-8 text-center text-xs text-slate-500">No cluster health data is available.</div>
+            ) : (
+                <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+                    <div className="relative shrink-0">
+                        <svg width="112" height="112" viewBox="0 0 100 100" role="img" aria-label={`Health distribution for ${total} clusters`}>
+                            <circle cx="50" cy="50" r={r} fill="none" stroke="#e2e8f0" strokeWidth="8" />
+                            {arcs.map((arc, i) => (
+                                <circle
+                                    key={i}
+                                    cx="50" cy="50" r={r}
+                                    fill="none"
+                                    stroke={arc.color}
+                                    strokeWidth="8"
+                                    strokeLinecap="round"
+                                    strokeDasharray={`${arc.length} ${c - arc.length}`}
+                                    strokeDashoffset={arc.startOffset}
+                                    transform="rotate(-90 50 50)"
+                                />
+                            ))}
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="font-mono text-xl font-bold leading-none text-slate-900">{total}</span>
+                            <span className="mt-1 text-xs text-slate-500">Total</span>
+                        </div>
+                    </div>
+                    <div className="w-full min-w-0 space-y-2.5">
+                        {segments.map((s, i) => (
+                            <div key={i} className="flex items-center gap-2">
+                                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: s.color }} />
+                                <span className="text-xs text-slate-500">{s.label}</span>
+                                <span className="ml-auto font-mono text-xs font-semibold text-slate-900">{s.count} ({s.percent}%)</span>
+                            </div>
                         ))}
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                        <span className="text-[20px] font-bold text-[#e6edf3] font-mono leading-none">{total}</span>
-                        <span className="text-[9px] text-[#8b949e]">Total</span>
                     </div>
                 </div>
-                {/* Legend */}
-                <div className="space-y-2">
-                    {segments.map((s, i) => (
-                        <div key={i} className="flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: s.color }} />
-                            <span className="text-[11px] text-[#8b949e]">{s.label}</span>
-                            <span className="text-[11px] text-[#e6edf3] font-mono font-semibold ml-auto">{s.count} ({s.percent}%)</span>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </div>
+            )}
+        </section>
     );
 }

@@ -5,19 +5,10 @@ import { getAutoscaling } from "@/lib/api";
 
 // ─── Workload Elasticity Map (space background + double-ring circles) ────────
 
-const FALLBACK_NODES = [
-    { label: "API Gateway", ratio: "8 / 10", pressure: "Medium", x: 320, y: 80, color: "#3fb950", ringColor: "#3fb950", r: 42 },
-    { label: "Monitoring", ratio: "4 / 4", pressure: "Low", x: 120, y: 200, color: "#58a6ff", ringColor: "#58a6ff", r: 38 },
-    { label: "AI Engine", ratio: "3 / 6", pressure: "High", x: 320, y: 240, color: "#f85149", ringColor: "#f85149", r: 52 },
-    { label: "Checkout", ratio: "6 / 6", pressure: "High", x: 540, y: 160, color: "#f85149", ringColor: "#f85149", r: 40 },
-    { label: "PostgreSQL", ratio: "5 / 5", pressure: "Low", x: 140, y: 380, color: "#58a6ff", ringColor: "#58a6ff", r: 36 },
-    { label: "Notifications", ratio: "3 / 5", pressure: "Medium", x: 340, y: 420, color: "#f0883e", ringColor: "#f0883e", r: 36 },
-    { label: "Web Frontend", ratio: "4 / 8", pressure: "Medium", x: 540, y: 340, color: "#22d3ee", ringColor: "#22d3ee", r: 40 },
-];
+// Demo data removed: real values come from the API.
+const FALLBACK_NODES: Array<{ label: string; ratio: string; pressure: string; x: number; y: number; color: string; ringColor: string; r: number }> = [];
 
-const FALLBACK_EDGES: number[][] = [
-    [0, 2], [0, 3], [1, 2], [2, 3], [2, 5], [4, 2], [5, 6], [3, 6],
-];
+const FALLBACK_EDGES: number[][] = [];
 
 function derivePressure(current: number, max: number): "Low" | "Medium" | "High" {
     const ratio = current / max;
@@ -27,9 +18,9 @@ function derivePressure(current: number, max: number): "Low" | "Medium" | "High"
 }
 
 function pressureColor(pressure: string) {
-    if (pressure === "High") return "#f85149";
-    if (pressure === "Medium") return "#f0883e";
-    return "#58a6ff";
+    if (pressure === "High") return "#dc2626";
+    if (pressure === "Medium") return "#d97706";
+    return "#2861d5";
 }
 
 const NODE_POSITIONS = [
@@ -76,30 +67,29 @@ export function WorkloadElasticityMap() {
         return () => { active = false; clearInterval(interval); };
     }, []);
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5 relative overflow-hidden">
+        <section className="relative overflow-hidden rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
             {/* Header */}
-            <div className="flex items-center gap-2 mb-2 relative z-10">
-                <h3 className="text-[14px] font-semibold text-[#e6edf3]">Workload Elasticity Map</h3>
-                <span className="w-4 h-4 rounded-full border border-[#30363d] flex items-center justify-center text-[9px] text-[#8b949e]">?</span>
+            <div className="relative z-10 mb-2 flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">Workload Elasticity Map</h3>
+                <span className="flex h-4 w-4 items-center justify-center rounded-full border border-slate-200 text-xs text-slate-500" title="Current replicas compared with maximum capacity">?</span>
             </div>
 
             {/* Legend */}
-            <div className="flex items-center gap-3 mb-2 text-[10px] text-[#8b949e] relative z-10">
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#58a6ff]" style={{ boxShadow: "0 0 6px #58a6ff" }} /> Low Pressure</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#f0883e]" style={{ boxShadow: "0 0 6px #f0883e" }} /> Medium</span>
-                <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#f85149]" style={{ boxShadow: "0 0 6px #f85149" }} /> High Pressure</span>
+            <div className="relative z-10 mb-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-blue-500" /> Low Pressure</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Medium</span>
+                <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> High Pressure</span>
             </div>
 
             {/* Canvas with space background */}
             <div
-                className="relative rounded-lg overflow-hidden"
+                className="relative h-[320px] overflow-hidden rounded-lg border border-slate-200 sm:h-[380px]"
                 style={{
-                    height: "380px",
                     background: `
-                        radial-gradient(ellipse 80% 70% at 50% 50%, rgba(30, 58, 138, 0.20) 0%, transparent 70%),
-                        radial-gradient(ellipse 50% 40% at 20% 30%, rgba(59, 130, 246, 0.12) 0%, transparent 55%),
-                        radial-gradient(ellipse 40% 35% at 80% 70%, rgba(34, 211, 238, 0.08) 0%, transparent 55%),
-                        linear-gradient(180deg, #050a18 0%, #0a1028 50%, #050a18 100%)
+                        radial-gradient(ellipse 80% 70% at 50% 50%, rgba(99, 102, 241, 0.10) 0%, transparent 70%),
+                        radial-gradient(ellipse 50% 40% at 20% 30%, rgba(59, 130, 246, 0.10) 0%, transparent 55%),
+                        radial-gradient(ellipse 40% 35% at 80% 70%, rgba(16, 185, 129, 0.07) 0%, transparent 55%),
+                        linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)
                     `,
                 }}
             >
@@ -132,10 +122,10 @@ export function WorkloadElasticityMap() {
                 <svg viewBox="0 0 660 480" className="absolute inset-0 w-full h-full z-10" preserveAspectRatio="xMidYMid meet">
                     <defs>
                         {[
-                            { name: "wem-red", color: "#f85149" },
-                            { name: "wem-green", color: "#3fb950" },
-                            { name: "wem-blue", color: "#58a6ff" },
-                            { name: "wem-orange", color: "#f0883e" },
+                            { name: "wem-red", color: "#dc2626" },
+                            { name: "wem-green", color: "#059669" },
+                            { name: "wem-blue", color: "#2861d5" },
+                            { name: "wem-orange", color: "#d97706" },
                             { name: "wem-cyan", color: "#22d3ee" },
                         ].map(({ name, color }) => (
                             <filter key={name} id={name} x="-50%" y="-50%" width="200%" height="200%">
@@ -152,7 +142,7 @@ export function WorkloadElasticityMap() {
                         const from = nodes[a];
                         const to = nodes[b];
                         const isHigh = from.pressure === "High" || to.pressure === "High";
-                        const color = isHigh ? "#f85149" : "#f0883e";
+                        const color = isHigh ? "#dc2626" : "#d97706";
                         return (
                             <line
                                 key={i}
@@ -169,7 +159,7 @@ export function WorkloadElasticityMap() {
                     {edges.slice(0, 5).map(([a, b], i) => {
                         const from = nodes[a];
                         const to = nodes[b];
-                        const color = from.pressure === "High" ? "#f85149" : "#f0883e";
+                        const color = from.pressure === "High" ? "#dc2626" : "#d97706";
                         return (
                             <circle key={`dot-${i}`} r="2" fill={color} opacity="0.9">
                                 <animateMotion dur={`${2 + i * 0.4}s`} repeatCount="indefinite" path={`M${from.x},${from.y} L${to.x},${to.y}`} />
@@ -179,19 +169,19 @@ export function WorkloadElasticityMap() {
 
                     {/* Nodes */}
                     {nodes.map((n, i) => {
-                        const filterName = n.color === "#f85149" ? "wem-red"
-                            : n.color === "#3fb950" ? "wem-green"
-                                : n.color === "#58a6ff" ? "wem-blue"
-                                    : n.color === "#f0883e" ? "wem-orange" : "wem-cyan";
-                        const pressureColor = n.pressure === "High" ? "#f85149" : n.pressure === "Medium" ? "#f0883e" : "#58a6ff";
+                        const filterName = n.color === "#dc2626" ? "wem-red"
+                            : n.color === "#059669" ? "wem-green"
+                                : n.color === "#2861d5" ? "wem-blue"
+                                    : n.color === "#d97706" ? "wem-orange" : "wem-cyan";
+                        const pressureColor = n.pressure === "High" ? "#dc2626" : n.pressure === "Medium" ? "#d97706" : "#2861d5";
                         return (
                             <g key={i}>
                                 {/* Outer glow ring */}
                                 <circle cx={n.x} cy={n.y} r={n.r + 8} fill="none" stroke={n.ringColor} strokeWidth="1" strokeOpacity="0.3" filter={`url(#${filterName})`} />
                                 {/* Main ring */}
                                 <circle cx={n.x} cy={n.y} r={n.r} fill="none" stroke={n.ringColor} strokeWidth="2.5" style={{ filter: `drop-shadow(0 0 8px ${n.ringColor})` }} />
-                                {/* Inner dark fill */}
-                                <circle cx={n.x} cy={n.y} r={n.r - 4} fill="#080c18" fillOpacity="0.95" stroke={n.ringColor} strokeWidth="0.5" strokeOpacity="0.3" />
+                                {/* Inner light fill */}
+                                <circle cx={n.x} cy={n.y} r={n.r - 4} fill="#ffffff" fillOpacity="0.96" stroke={n.ringColor} strokeWidth="0.5" strokeOpacity="0.3" />
 
                                 {/* Hexagonal icon */}
                                 <g transform={`translate(${n.x}, ${n.y - 20})`}>
@@ -204,9 +194,9 @@ export function WorkloadElasticityMap() {
                                 </g>
 
                                 {/* Label */}
-                                <text x={n.x} y={n.y + 6} textAnchor="middle" fontSize="12" fontWeight="600" fill="#e6edf3">{n.label}</text>
+                                <text x={n.x} y={n.y + 6} textAnchor="middle" fontSize="12" fontWeight="600" fill="#0f172a">{n.label}</text>
                                 {/* Ratio */}
-                                <text x={n.x} y={n.y + 20} textAnchor="middle" fontSize="11" fill="#e6edf3" fontFamily="var(--font-mono)" fontWeight="500">{n.ratio}</text>
+                                <text x={n.x} y={n.y + 20} textAnchor="middle" fontSize="11" fill="#334155" fontFamily="var(--font-mono)" fontWeight="500">{n.ratio}</text>
                                 {/* Pressure label */}
                                 <text x={n.x} y={n.y + 33} textAnchor="middle" fontSize="10" fill={pressureColor} fontWeight="600" fontStyle="italic">{n.pressure}</text>
                             </g>
@@ -214,13 +204,13 @@ export function WorkloadElasticityMap() {
                     })}
                 </svg>
             </div>
-        </div>
+        </section>
     );
 }
 
 function CtrlBtn({ children }: { children: React.ReactNode }) {
     return (
-        <button className="w-8 h-8 rounded-lg bg-[#0d1117]/80 border border-[#30363d] flex items-center justify-center text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors text-[13px] font-light backdrop-blur-sm">
+        <button aria-label="Elasticity map control" className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white/90 text-xs font-light text-slate-500 shadow-sm backdrop-blur-sm transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
             {children}
         </button>
     );
@@ -245,7 +235,7 @@ function ParticleField() {
                         top: `${p.y}%`,
                         width: `${p.size}px`,
                         height: `${p.size}px`,
-                        backgroundColor: i % 4 === 0 ? "#58a6ff" : i % 7 === 0 ? "#22d3ee" : i % 11 === 0 ? "#a371f7" : "#1e3a5f",
+                        backgroundColor: i % 4 === 0 ? "#638fe8" : i % 7 === 0 ? "#60a5fa" : i % 11 === 0 ? "#34d399" : "#cbd5e1",
                         opacity: p.opacity,
                         boxShadow: i % 6 === 0 ? `0 0 4px currentColor` : undefined,
                         animation: i % 8 === 0 ? `wi-pulse ${2 + (i % 5)}s ease-in-out infinite` : undefined,

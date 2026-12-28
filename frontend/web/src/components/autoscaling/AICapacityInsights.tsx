@@ -3,15 +3,8 @@
 import { useEffect, useState } from "react";
 import { getAutoscaling, getPredictivePredictions } from "@/lib/api";
 
-const ALL_INSIGHTS = [
-    { text: "API Gateway scaling efficiently", sub: "Traffic pattern matches capacity", confidence: 96, impact: "Optimal", impactColor: "#3fb950" },
-    { text: "AI Engine expected to scale", sub: "Demand surge predicted in 12m", confidence: 95, impact: "High", impactColor: "#f0883e" },
-    { text: "Checkout workload near CPU limit", sub: "CPU at 87%, scaling recommended", confidence: 92, impact: "Medium", impactColor: "#f0883e" },
-    { text: "Resource allocation optimized", sub: "No over-provisioning detected", confidence: 97, impact: "Optimal", impactColor: "#3fb950" },
-    { text: "No scaling anomalies detected", sub: "Scaling behavior is normal", confidence: 96, impact: "Optimal", impactColor: "#3fb950" },
-    { text: "Notification service stable", sub: "No scaling needed in next 30m", confidence: 94, impact: "Optimal", impactColor: "#3fb950" },
-    { text: "Worker batch job idle", sub: "Consider scaling to zero", confidence: 91, impact: "Low", impactColor: "#22d3ee" },
-];
+// Demo data removed: real values come from the API.
+const ALL_INSIGHTS: Array<{ text: string; sub: string; confidence: number; impact: string; impactColor: string }> = [];
 
 function deriveInsights(
     hpas: Array<{ name: string; current: number; desired: number; min: number; max: number; status: string }>,
@@ -24,31 +17,31 @@ function deriveInsights(
             insights.push({
                 text: `${hpa.name} scaling up`,
                 sub: `Current ${hpa.current} → Desired ${hpa.desired}`,
-                confidence: 94,
+                confidence: 0, // rule-based, no model score
                 impact: "High",
-                impactColor: "#f0883e",
+                impactColor: "#d97706",
             });
         } else if (hpa.current >= hpa.max * 0.9) {
             insights.push({
                 text: `${hpa.name} near max capacity`,
                 sub: `At ${hpa.current}/${hpa.max} replicas`,
-                confidence: 92,
+                confidence: 0, // rule-based, no model score
                 impact: "Medium",
-                impactColor: "#f0883e",
+                impactColor: "#d97706",
             });
         } else if (hpa.current === hpa.desired && hpa.status === "Healthy") {
             insights.push({
                 text: `${hpa.name} scaling efficiently`,
                 sub: "Traffic pattern matches capacity",
-                confidence: 96,
+                confidence: 0, // rule-based, no model score
                 impact: "Optimal",
-                impactColor: "#3fb950",
+                impactColor: "#059669",
             });
         } else if (hpa.current <= hpa.min) {
             insights.push({
                 text: `${hpa.name} at minimum`,
                 sub: "Consider scaling to zero if idle",
-                confidence: 91,
+                confidence: 0, // rule-based, no model score
                 impact: "Low",
                 impactColor: "#22d3ee",
             });
@@ -61,7 +54,7 @@ function deriveInsights(
             sub: pred.predicted_issue,
             confidence: Math.round(pred.confidence * 100) || Math.round(pred.probability * 100),
             impact: pred.probability > 0.7 ? "High" : "Medium",
-            impactColor: pred.probability > 0.7 ? "#f0883e" : "#a371f7",
+            impactColor: pred.probability > 0.7 ? "#d97706" : "#7c3aed",
         });
     }
 
@@ -92,29 +85,35 @@ export function AICapacityInsights() {
 
     const visible = showAll ? insights : insights.slice(0, 5);
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
             <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3]">AI Capacity Insights</h3>
-                <button onClick={() => setShowAll(s => !s)} className="text-[10px] text-[#58a6ff] hover:text-[#79c0ff] transition-colors">{showAll ? "Show less" : "View all"}</button>
+                <h3 className="text-sm font-semibold text-slate-900">AI Capacity Insights</h3>
+                <button onClick={() => setShowAll(s => !s)} className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">{showAll ? "Show less" : "View all"}</button>
             </div>
             <div className="space-y-2">
+                {visible.length === 0 && (
+                    <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center">
+                        <p className="text-sm font-medium text-slate-700">No capacity insights yet</p>
+                        <p className="mt-1 text-xs text-slate-500">Insights will appear when autoscaling or prediction data is available.</p>
+                    </div>
+                )}
                 {visible.map((ins, i) => (
-                    <div key={i} className="flex items-start gap-2 p-2 rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors">
+                    <div key={i} className="flex flex-wrap items-start gap-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3 transition-colors hover:border-slate-300 hover:bg-slate-50">
                         <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: ins.impactColor, boxShadow: `0 0 4px ${ins.impactColor}` }} />
                         <div className="flex-1 min-w-0">
-                            <p className="text-[11px] text-[#e6edf3] font-medium leading-snug">{ins.text}</p>
-                            <p className="text-[10px] text-[#8b949e] mt-0.5">{ins.sub}</p>
+                            <p className="text-xs font-medium leading-snug text-slate-900">{ins.text}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">{ins.sub}</p>
                         </div>
-                        <div className="text-right shrink-0">
-                            <p className="text-[10px] text-[#8b949e] font-mono">Confidence</p>
-                            <p className="text-[12px] font-bold text-[#3fb950] font-mono">{ins.confidence}%</p>
+                        <div className="ml-auto shrink-0 text-right">
+                            <p className="font-mono text-xs text-slate-500">Confidence</p>
+                            <p className="font-mono text-xs font-bold text-emerald-600">{ins.confidence > 0 ? `${ins.confidence}%` : "—"}</p>
                         </div>
-                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0 mt-0.5" style={{ background: `${ins.impactColor}18`, color: ins.impactColor }}>
+                        <span className="text-xs font-semibold px-1.5 py-0.5 rounded shrink-0 mt-0.5" style={{ background: `${ins.impactColor}18`, color: ins.impactColor }}>
                             {ins.impact}
                         </span>
                     </div>
                 ))}
             </div>
-        </div>
+        </section>
     );
 }

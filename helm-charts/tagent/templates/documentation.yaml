@@ -1,0 +1,75 @@
+{{- if .Values.documentation.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-documentation
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "tagent.labels" . | nindent 4 }}
+    app.kubernetes.io/component: documentation
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "documentation") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "documentation") | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+      - name: documentation
+        image: "{{ .Values.documentation.image.repository }}:{{ .Values.documentation.image.tag | default .Chart.AppVersion }}"
+        imagePullPolicy: {{ .Values.documentation.image.pullPolicy }}
+        ports:
+        - name: http
+          containerPort: 8086
+        env:
+        - name: PORT
+          value: "8086"
+        - name: AI_ENGINE_URL
+          value: "http://{{ .Release.Name }}-ai-engine:8083"
+        # Reports are kept in memory unless a database is configured.
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: {{ .Release.Name }}-secrets
+              key: database-url
+              optional: true
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          {{- toYaml .Values.documentation.resources | nindent 10 }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-documentation
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  ports:
+  - name: http
+    port: 8086
+    targetPort: 8086
+  selector:
+    {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "documentation") | nindent 4 }}
+{{- end }}

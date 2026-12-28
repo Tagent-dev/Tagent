@@ -16,11 +16,11 @@ Report sections:
 - Lessons Learned
 """
 
-import os
 import json
+import os
 import time
-from datetime import datetime
-from typing import Optional
+from datetime import UTC, datetime
+
 import httpx
 
 MONITORING_URL = os.getenv("MONITORING_URL", "http://localhost:8082")
@@ -42,7 +42,7 @@ async def generate_report(incident_id: str, provider=None) -> dict:
 
     # Build report
     report_id = f"RPT-{int(time.time())}-{incident_id}"
-    now = datetime.utcnow()
+    now = datetime.now(UTC).replace(tzinfo=None)  # naive UTC; serialized with a trailing "Z"
 
     # Calculate duration
     started_at = incident.get("detected_at") or incident.get("startedAt") or now.isoformat()
@@ -105,7 +105,7 @@ async def get_reports(limit: int = 50) -> list[dict]:
     return _reports[:limit]
 
 
-async def get_report(report_id: str) -> Optional[dict]:
+async def get_report(report_id: str) -> dict | None:
     """Get a specific report by ID."""
     for r in _reports:
         if r["id"] == report_id:
@@ -359,9 +359,10 @@ def _extract_recommendations(incident: dict, actions: list) -> list[str]:
 def _calculate_duration(started_at: str) -> str:
     """Calculate duration from started_at to now."""
     try:
-        start = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
-        now = datetime.utcnow()
-        delta = now - start.replace(tzinfo=None)
+        start = datetime.fromisoformat(started_at)
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=UTC)
+        delta = datetime.now(UTC) - start
         minutes = int(delta.total_seconds() / 60)
         if minutes < 60:
             return f"{minutes}m"

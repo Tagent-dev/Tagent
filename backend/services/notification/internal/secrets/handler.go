@@ -1,101 +1,71 @@
 package secrets
 
 import (
+	"fmt"
 	"log"
+	"sort"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
-// IntegrationConfig defines what credentials each integration needs
+// IntegrationConfig defines the credentials accepted for one provider. Keys
+// match the provider package. Secret values are never returned by any route.
 var IntegrationConfigs = map[string]IntegrationDef{
-	"slack": {
-		ID: "slack", Name: "Slack", SetupType: "OAuth + Bot Token",
-		Fields: []FieldDef{
-			{Key: "SLACK_BOT_TOKEN", Label: "Bot User OAuth Token", Placeholder: "xoxb-...", Required: true, Secret: true},
-			{Key: "SLACK_SIGNING_SECRET", Label: "Signing Secret", Placeholder: "abc123...", Required: false, Secret: true},
-			{Key: "SLACK_WEBHOOK_URL", Label: "Webhook URL (alternative)", Placeholder: "https://hooks.slack.com/services/...", Required: false, Secret: true},
-			{Key: "SLACK_CHANNEL_ID", Label: "Default Channel ID", Placeholder: "C01234567", Required: false, Secret: false},
-		},
-	},
-	"teams": {
-		ID: "teams", Name: "Microsoft Teams", SetupType: "Incoming Webhook",
-		Fields: []FieldDef{
-			{Key: "TEAMS_WEBHOOK_URL", Label: "Incoming Webhook URL", Placeholder: "https://outlook.office.com/webhook/...", Required: true, Secret: true},
-		},
-	},
-	"email": {
-		ID: "email", Name: "Email", SetupType: "SMTP",
-		Fields: []FieldDef{
-			{Key: "SMTP_HOST", Label: "SMTP Host", Placeholder: "smtp.gmail.com", Required: true, Secret: false},
-			{Key: "SMTP_PORT", Label: "SMTP Port", Placeholder: "587", Required: true, Secret: false},
-			{Key: "SMTP_USER", Label: "SMTP Username", Placeholder: "alerts@yourcompany.com", Required: true, Secret: false},
-			{Key: "SMTP_PASSWORD", Label: "SMTP Password / App Password", Placeholder: "••••••••", Required: true, Secret: true},
-			{Key: "SMTP_TO", Label: "Alert Recipients (comma-separated)", Placeholder: "team@yourcompany.com,oncall@yourcompany.com", Required: true, Secret: false},
-		},
-	},
-	"pagerduty": {
-		ID: "pagerduty", Name: "PagerDuty", SetupType: "API Key + Integration Key",
-		Fields: []FieldDef{
-			{Key: "PAGERDUTY_API_KEY", Label: "REST API Key", Placeholder: "u+...", Required: true, Secret: true},
-			{Key: "PAGERDUTY_SERVICE_ID", Label: "Service ID", Placeholder: "P1234AB", Required: true, Secret: false},
-			{Key: "PAGERDUTY_INTEGRATION_KEY", Label: "Events API v2 Integration Key", Placeholder: "abc123def456...", Required: true, Secret: true},
-		},
-	},
-	"opsgenie": {
-		ID: "opsgenie", Name: "Opsgenie", SetupType: "API Key",
-		Fields: []FieldDef{
-			{Key: "OPSGENIE_API_KEY", Label: "API Key", Placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", Required: true, Secret: true},
-			{Key: "OPSGENIE_TEAM_ID", Label: "Team ID", Placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx", Required: false, Secret: false},
-		},
-	},
-	"twilio": {
-		ID: "twilio", Name: "Twilio", SetupType: "Account SID + Auth Token",
-		Fields: []FieldDef{
-			{Key: "TWILIO_ACCOUNT_SID", Label: "Account SID", Placeholder: "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Required: true, Secret: false},
-			{Key: "TWILIO_AUTH_TOKEN", Label: "Auth Token", Placeholder: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Required: true, Secret: true},
-			{Key: "TWILIO_FROM_NUMBER", Label: "From Phone Number", Placeholder: "+15551234567", Required: true, Secret: false},
-			{Key: "ALERT_PHONE_NUMBERS", Label: "Alert Phone Numbers (comma-separated)", Placeholder: "+15559876543,+15551112222", Required: true, Secret: false},
-		},
-	},
-	"webhooks": {
-		ID: "webhooks", Name: "Webhooks", SetupType: "Custom Endpoint + HMAC Secret",
-		Fields: []FieldDef{
-			{Key: "WEBHOOK_ENDPOINTS", Label: "Webhook Endpoint URLs (comma-separated)", Placeholder: "https://your-app.com/webhooks/tagent", Required: true, Secret: false},
-			{Key: "WEBHOOK_SECRET", Label: "HMAC Signing Secret", Placeholder: "your-secret-key", Required: true, Secret: true},
-		},
-	},
-	"jira": {
-		ID: "jira", Name: "Jira", SetupType: "API Token",
-		Fields: []FieldDef{
-			{Key: "JIRA_BASE_URL", Label: "Jira Base URL", Placeholder: "https://your-org.atlassian.net", Required: true, Secret: false},
-			{Key: "JIRA_EMAIL", Label: "Jira Email", Placeholder: "you@yourcompany.com", Required: true, Secret: false},
-			{Key: "JIRA_API_TOKEN", Label: "API Token", Placeholder: "ATATT3xFfGF0...", Required: true, Secret: true},
-			{Key: "JIRA_PROJECT_KEY", Label: "Project Key", Placeholder: "OPS", Required: true, Secret: false},
-		},
-	},
-	"github": {
-		ID: "github", Name: "GitHub", SetupType: "Personal Access Token",
-		Fields: []FieldDef{
-			{Key: "GITHUB_TOKEN", Label: "Personal Access Token", Placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", Required: true, Secret: true},
-			{Key: "GITHUB_OWNER", Label: "Organization / Owner", Placeholder: "your-org", Required: true, Secret: false},
-			{Key: "GITHUB_REPO", Label: "Repository", Placeholder: "infrastructure", Required: false, Secret: false},
-		},
-	},
-	"gitlab": {
-		ID: "gitlab", Name: "GitLab", SetupType: "Personal Access Token",
-		Fields: []FieldDef{
-			{Key: "GITLAB_TOKEN", Label: "Personal Access Token", Placeholder: "glpat-xxxxxxxxxxxxxxxxxxxx", Required: true, Secret: true},
-			{Key: "GITLAB_BASE_URL", Label: "GitLab Base URL", Placeholder: "https://gitlab.com", Required: true, Secret: false},
-			{Key: "GITLAB_PROJECT_ID", Label: "Project ID", Placeholder: "12345678", Required: false, Secret: false},
-		},
-	},
+	"slack": def("slack", "Slack", "Webhook or bot token",
+		field("webhook_url", "Webhook URL", "https://hooks.slack.com/services/...", false, true),
+		field("bot_token", "Bot token", "xoxb-...", false, true),
+		field("channel", "Channel ID", "C01234567", false, false),
+		field("base_url", "Slack API base URL", "https://slack.com/api", false, false)),
+	"teams": def("teams", "Microsoft Teams", "Incoming webhook",
+		field("webhook_url", "Incoming webhook URL", "https://...", true, true)),
+	"email": def("email", "Email", "SMTP with STARTTLS",
+		field("host", "SMTP host", "smtp.example.com", true, false),
+		field("port", "SMTP port", "587", true, false),
+		field("username", "SMTP username", "alerts@example.com", true, false),
+		field("password", "SMTP password / app password", "Enter a new password", true, true),
+		field("from", "From address", "alerts@example.com", false, false),
+		field("to", "Recipients (comma-separated)", "oncall@example.com", true, false)),
+	"pagerduty": def("pagerduty", "PagerDuty", "Events API v2",
+		field("routing_key", "Integration / routing key", "PagerDuty Events API key", true, true),
+		field("base_url", "Events API base URL", "https://events.pagerduty.com", false, false)),
+	"opsgenie": def("opsgenie", "Opsgenie", "Alert API",
+		field("api_key", "API key", "Opsgenie API key", true, true),
+		field("team_id", "Team ID", "Optional team UUID", false, false),
+		field("base_url", "API base URL", "https://api.opsgenie.com", false, false)),
+	"twilio": def("twilio", "Twilio", "SMS",
+		field("account_sid", "Account SID", "AC...", true, false),
+		field("auth_token", "Auth token", "Enter a new token", true, true),
+		field("from", "From number", "+15551234567", true, false),
+		field("to", "Alert numbers (comma-separated)", "+15559876543", true, false),
+		field("base_url", "API base URL", "https://api.twilio.com", false, false)),
+	"webhooks": def("webhooks", "Webhooks", "Signed HTTPS webhooks",
+		field("endpoints", "Endpoint URLs (comma-separated)", "https://example.com/hooks/tagent", true, false),
+		field("secret", "HMAC signing secret", "Enter a signing secret", true, true)),
+	"jira": def("jira", "Jira", "Create issues",
+		field("base_url", "Jira base URL", "https://org.atlassian.net", true, false),
+		field("email", "Jira email", "you@example.com", true, false),
+		field("api_token", "API token", "Enter a new token", true, true),
+		field("project_key", "Project key", "OPS", true, false),
+		field("issue_type", "Issue type", "Task", false, false)),
+	"github": def("github", "GitHub", "Create repository issues",
+		field("token", "Personal access token", "github_pat_...", true, true),
+		field("owner", "Organization / owner", "your-org", true, false),
+		field("repo", "Repository", "infrastructure", true, false),
+		field("base_url", "API base URL", "https://api.github.com", false, false)),
+	"gitlab": def("gitlab", "GitLab", "Create project issues",
+		field("token", "Personal access token", "glpat-...", true, true),
+		field("project_id", "Project ID or path", "group/project", true, false),
+		field("base_url", "GitLab base URL", "https://gitlab.com", false, false)),
 }
 
 type IntegrationDef struct {
-	ID        string     `json:"id"`
-	Name      string     `json:"name"`
-	SetupType string     `json:"setup_type"`
-	Fields    []FieldDef `json:"fields"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	SetupType    string     `json:"setup_type"`
+	Category     string     `json:"category"`
+	Capabilities []string   `json:"capabilities"`
+	Fields       []FieldDef `json:"fields"`
 }
 
 type FieldDef struct {
@@ -103,110 +73,170 @@ type FieldDef struct {
 	Label       string `json:"label"`
 	Placeholder string `json:"placeholder"`
 	Required    bool   `json:"required"`
-	Secret      bool   `json:"secret"` // if true, value is masked in GET responses
+	Secret      bool   `json:"secret"`
 }
 
-// RegisterSecretRoutes adds credential management endpoints
+func def(id, name, setup string, fields ...FieldDef) IntegrationDef {
+	category := map[string]string{
+		"slack": "chat", "teams": "chat", "email": "email", "pagerduty": "paging", "opsgenie": "paging",
+		"twilio": "phone", "webhooks": "webhook", "jira": "ticketing", "github": "ticketing", "gitlab": "ticketing",
+	}[id]
+	capabilities := []string{"test", "send"}
+	if id == "pagerduty" || id == "opsgenie" {
+		capabilities = append(capabilities, "resolve_test")
+	}
+	return IntegrationDef{ID: id, Name: name, SetupType: setup, Category: category, Capabilities: capabilities, Fields: fields}
+}
+func field(key, label, placeholder string, required, secret bool) FieldDef {
+	return FieldDef{Key: key, Label: label, Placeholder: placeholder, Required: required, Secret: secret}
+}
+
+func Definition(id string) (IntegrationDef, bool) { d, ok := IntegrationConfigs[id]; return d, ok }
+func Definitions() []IntegrationDef {
+	ids := make([]string, 0, len(IntegrationConfigs))
+	for id := range IntegrationConfigs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]IntegrationDef, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, IntegrationConfigs[id])
+	}
+	return out
+}
+
+// ValidateCredentials validates the merged current+submitted values.
+func ValidateCredentials(id string, values map[string]string) error {
+	def, ok := IntegrationConfigs[id]
+	if !ok {
+		return fmt.Errorf("unknown integration")
+	}
+	for _, f := range def.Fields {
+		if f.Required && strings.TrimSpace(values[f.Key]) == "" {
+			return fmt.Errorf("%s is required", f.Label)
+		}
+	}
+	if id == "slack" {
+		webhook, bot := strings.TrimSpace(values["webhook_url"]), strings.TrimSpace(values["bot_token"])
+		if webhook == "" && bot == "" {
+			return fmt.Errorf("a webhook URL or bot token is required")
+		}
+		if bot != "" && strings.TrimSpace(values["channel"]) == "" {
+			return fmt.Errorf("Channel ID is required with a bot token")
+		}
+	}
+	return nil
+}
+
+func allowedUpdates(def IntegrationDef, body map[string]string) (map[string]string, error) {
+	allowed := map[string]bool{}
+	for _, f := range def.Fields {
+		allowed[f.Key] = true
+	}
+	out := map[string]string{}
+	for key, value := range body {
+		if !allowed[key] {
+			return nil, fmt.Errorf("field %q is not allowed", key)
+		}
+		if strings.Contains(value, "••") {
+			return nil, fmt.Errorf("masked values cannot be saved")
+		}
+		out[key] = strings.TrimSpace(value)
+	}
+	return out, nil
+}
+
+// RegisterSecretRoutes adds safe credential-management endpoints.
 func RegisterSecretRoutes(router *gin.Engine, store *SecretStore) {
 	g := router.Group("/integrations/config")
-
-	// GET /integrations/config/:id — get field definitions + masked saved values
 	g.GET("/:id", func(c *gin.Context) {
-		id := c.Param("id")
-		def, ok := IntegrationConfigs[id]
+		def, ok := IntegrationConfigs[c.Param("id")]
 		if !ok {
 			c.JSON(404, gin.H{"error": "unknown integration"})
 			return
 		}
-
-		// Try to get saved (masked) values
-		saved := make(map[string]string)
+		states := map[string]FieldState{}
+		configured := false
 		if store != nil {
-			masked, err := store.GetMaskedCredentials(id)
-			if err == nil {
-				saved = masked
-			}
+			states = store.GetFieldStates(def.ID, def.Fields)
+			configured = store.HasCredentials(def.ID)
 		}
-
-		configured := store != nil && store.HasCredentials(id)
-
-		c.JSON(200, gin.H{
-			"integration": def,
-			"saved":       saved,
-			"configured":  configured,
-		})
+		c.JSON(200, gin.H{"integration": def, "fields": states, "configured": configured, "storage_available": store != nil})
 	})
-
-	// POST /integrations/config/:id — save credentials to K8s Secret
 	g.POST("/:id", func(c *gin.Context) {
-		id := c.Param("id")
-		_, ok := IntegrationConfigs[id]
+		def, ok := IntegrationConfigs[c.Param("id")]
 		if !ok {
 			c.JSON(404, gin.H{"error": "unknown integration"})
 			return
 		}
-
+		if store == nil {
+			c.JSON(503, gin.H{"error": "Kubernetes credential store is unavailable"})
+			return
+		}
 		var body map[string]string
 		if err := c.ShouldBindJSON(&body); err != nil {
-			c.JSON(400, gin.H{"error": "invalid JSON body", "detail": err.Error()})
+			c.JSON(400, gin.H{"error": "invalid request body"})
 			return
 		}
-
-		if store == nil {
-			c.JSON(503, gin.H{"error": "K8s Secret store not available", "message": "Cannot connect to Kubernetes cluster. Credentials cannot be saved."})
+		updates, err := allowedUpdates(def, body)
+		if err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
 			return
 		}
-
-		if err := store.SaveCredentials(id, body); err != nil {
-			log.Printf("ERROR saving credentials for %s: %v", id, err)
-			c.JSON(500, gin.H{"error": "failed to save credentials", "detail": err.Error()})
+		merged, err := store.GetCredentials(def.ID)
+		if err != nil {
+			merged = map[string]string{}
+		}
+		for key, value := range updates {
+			if value != "" {
+				merged[key] = value
+			}
+		}
+		if err := ValidateCredentials(def.ID, merged); err != nil {
+			c.JSON(400, gin.H{"error": err.Error()})
 			return
 		}
-
-		log.Printf("AUDIT: credentials saved for integration %s", id)
-		c.JSON(200, gin.H{"status": "saved", "integration": id, "message": "Credentials saved to Kubernetes Secret"})
+		if err := store.SaveCredentials(def.ID, updates); err != nil {
+			log.Printf("integration config save failed for %s: %v", def.ID, err)
+			c.JSON(500, gin.H{"error": "failed to save credentials"})
+			return
+		}
+		log.Printf("AUDIT: credentials updated for integration %s", def.ID)
+		c.JSON(200, gin.H{"status": "saved", "integration": def.ID, "message": "Credentials saved. Test the connection before relying on it."})
 	})
-
-	// DELETE /integrations/config/:id — remove credentials
 	g.DELETE("/:id", func(c *gin.Context) {
-		id := c.Param("id")
+		if _, ok := IntegrationConfigs[c.Param("id")]; !ok {
+			c.JSON(404, gin.H{"error": "unknown integration"})
+			return
+		}
 		if store == nil {
-			c.JSON(503, gin.H{"error": "K8s Secret store not available"})
+			c.JSON(503, gin.H{"error": "Kubernetes credential store is unavailable"})
 			return
 		}
-		if err := store.DeleteCredentials(id); err != nil {
-			c.JSON(500, gin.H{"error": "failed to delete credentials", "detail": err.Error()})
+		if err := store.DeleteCredentials(c.Param("id")); err != nil {
+			c.JSON(500, gin.H{"error": "failed to delete credentials"})
 			return
 		}
-		log.Printf("AUDIT: credentials deleted for integration %s", id)
-		c.JSON(200, gin.H{"status": "deleted", "integration": id})
+		log.Printf("AUDIT: credentials deleted for integration %s", c.Param("id"))
+		c.JSON(200, gin.H{"status": "deleted", "integration": c.Param("id")})
 	})
-
-	// GET /integrations/config — list all integration definitions
 	g.GET("", func(c *gin.Context) {
-		var defs []gin.H
-		for _, def := range IntegrationConfigs {
+		defs := Definitions()
+		items := make([]gin.H, 0, len(defs))
+		for _, def := range defs {
 			configured := store != nil && store.HasCredentials(def.ID)
-			defs = append(defs, gin.H{
-				"id":         def.ID,
-				"name":       def.Name,
-				"setup_type": def.SetupType,
-				"fields":     len(def.Fields),
-				"configured": configured,
-			})
+			items = append(items, gin.H{"id": def.ID, "name": def.Name, "setup_type": def.SetupType, "fields": len(def.Fields), "configured": configured})
 		}
-		c.JSON(200, gin.H{"integrations": defs})
+		c.JSON(200, gin.H{"integrations": items, "storage_available": store != nil})
 	})
 }
 
-// InitSecretStore attempts to create a K8s SecretStore, returns nil if unavailable
 func InitSecretStore() *SecretStore {
 	store, err := NewSecretStore()
 	if err != nil {
-		log.Printf("WARNING: K8s Secret store unavailable: %v", err)
-		log.Printf("  Integrations will use environment variables as fallback")
+		log.Printf("WARNING: Kubernetes integration credential store unavailable: %v", err)
 		return nil
 	}
-	log.Printf("K8s Secret store initialized (namespace: %s)", store.namespace)
+	log.Printf("Kubernetes integration credential store initialized")
 	return store
 }

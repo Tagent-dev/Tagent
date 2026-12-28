@@ -17,7 +17,7 @@ export default defineConfig({
         screenshot: "on",
         video: "on-first-retry",
         viewport: { width: VIEWPORT_WIDTH, height: VIEWPORT_HEIGHT },
-        colorScheme: "dark",
+        colorScheme: "light",
     },
     projects: [
         { name: "chromium", use: { ...devices["Desktop Chrome"] } },

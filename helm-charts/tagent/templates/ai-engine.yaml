@@ -1,3 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-model-settings
+  namespace: {{ .Release.Namespace }}
+data:
+  settings.json: |-
+    {"chat_provider":"ollama","chat_model":{{ .Values.ollama.model | quote }},"embedding_model":{{ .Values.ollama.embeddingModel | quote }},"version":1}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,10 +24,17 @@ spec:
     metadata:
       labels:
         {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "ai-engine") | nindent 8 }}
+        {{- if and .Values.cloud .Values.cloud.azure .Values.cloud.azure.clientId }}
+        # Tells the AKS workload identity webhook to inject the federated token.
+        azure.workload.identity/use: "true"
+        {{- end }}
     spec:
+      serviceAccountName: {{ .Release.Name }}-ai-engine
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
       containers:
       - name: ai-engine
         image: "{{ .Values.aiEngine.image.repository }}:{{ .Values.aiEngine.image.tag | default .Chart.AppVersion }}"
@@ -29,12 +45,34 @@ spec:
         env:
         - name: PORT
           value: "8083"
+        - name: TAGENT_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: MODEL_SETTINGS_CONFIGMAP
+          value: "{{ .Release.Name }}-model-settings"
+        - name: LLM_SECRET_PREFIX
+          value: "{{ .Release.Name }}-llm-"
+        - name: MODEL_SETTINGS_FILE
+          value: "/data/model-settings/settings.json"
         - name: OLLAMA_ENDPOINT
-          value: "http://{{ .Release.Name }}-ollama:11434"
+          value: {{ ternary (printf "http://%s-ollama:11434" .Release.Name) .Values.ollama.endpoint .Values.ollama.enabled | quote }}
         - name: OLLAMA_MODEL
           value: {{ .Values.ollama.model | quote }}
         - name: OLLAMA_EMBEDDING_MODEL
           value: {{ .Values.ollama.embeddingModel | quote }}
+        - name: VLLM_ENDPOINT
+          value: {{ ternary (printf "http://%s-vllm:8000" .Release.Name) (.Values.vllm.endpoint | default "") .Values.vllm.enabled | quote }}
+        - name: CLOUD_AWS_SECRET_PREFIX
+          value: "tagent-cloud-aws-"
+        - name: CLOUD_AZURE_SECRET_PREFIX
+          value: "tagent-cloud-azure-"
+        # Azure OpenAI via AKS workload identity (no keys). Set cloud.azure.clientId
+        # and label the pod for workload identity; see values.yaml.
+        {{- with (and .Values.cloud .Values.cloud.azure .Values.cloud.azure.clientId) }}
+        - name: AZURE_CLIENT_ID
+          value: {{ . | quote }}
+        {{- end }}
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
@@ -45,24 +83,37 @@ spec:
             secretKeyRef:
               name: {{ .Release.Name }}-secrets
               key: redis-url
+        startupProbe:
+          httpGet: { path: /health, port: http }
+          failureThreshold: 30
+          periodSeconds: 5
         livenessProbe:
-          httpGet:
-            path: /health
-            port: http
-          initialDelaySeconds: 15
+          httpGet: { path: /health, port: http }
           periodSeconds: 20
         readinessProbe:
-          httpGet:
-            path: /health
-            port: http
-          initialDelaySeconds: 10
+          httpGet: { path: /health, port: http }
           periodSeconds: 10
         resources:
           {{- toYaml .Values.aiEngine.resources | nindent 12 }}
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop: ["ALL"]
+        volumeMounts:
+        - name: model-settings
+          mountPath: /data/model-settings
+        - name: plugins
+          mountPath: /data/plugins
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: model-settings
+        emptyDir: {}
+      - name: plugins
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
 ---
 apiVersion: v1
 kind: Service

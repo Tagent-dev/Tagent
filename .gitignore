@@ -61,4 +61,6 @@ helm-charts/tagent/charts/
 *.db
 *.sqlite
 
-*doc/
+
+# Local dev runtime (binaries, JWT secret). Never commit.
+.local-dev/

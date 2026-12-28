@@ -27,14 +27,14 @@ export default function NightGuardianPage() {
     }, []);
 
     return (
-        <div className="flex-1 overflow-y-auto scrollbar bg-[#0d1117]">
-            <header className="px-6 py-5 border-b border-zinc-800/60">
+        <div className="min-h-0 flex-1 overflow-y-auto scrollbar bg-background">
+            <header className="border-b border-border bg-white px-4 py-5 sm:px-6">
                 <div className="flex items-center justify-between">
                     <div>
-                        <h1 className="text-lg font-semibold text-zinc-100">Night Guardian</h1>
-                        <p className="text-sm text-zinc-500 mt-0.5">Autonomous overnight remediation</p>
+                        <h2 className="page-heading">Night Guardian</h2>
+                        <p className="text-sm text-slate-500 mt-0.5">Autonomous overnight remediation</p>
                     </div>
-                    {loading && <Loader2 className="w-4 h-4 text-zinc-500 animate-spin" />}
+                    {loading && <Loader2 className="w-4 h-4 text-slate-500 animate-spin" />}
                     {error && <WifiOff className="w-4 h-4 text-amber-400" />}
                 </div>
             </header>
@@ -42,36 +42,36 @@ export default function NightGuardianPage() {
                 {status && (
                     <>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                            <div className="rounded-lg border border-[#21262d] bg-[#161b22] p-3">
-                                <p className="text-[10px] text-[#8b949e] mb-1">Status</p>
-                                <p className={`text-[16px] font-bold ${status.config.enabled ? "text-emerald-400" : "text-zinc-500"}`}>{status.config.enabled ? "ENABLED" : "DISABLED"}</p>
+                            <div className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-3">
+                                <p className="text-xs text-[#64748b] mb-1">Status</p>
+                                <p className={`text-[16px] font-bold ${status.config.enabled ? "text-emerald-400" : "text-slate-500"}`}>{status.config.enabled ? "ENABLED" : "DISABLED"}</p>
                             </div>
-                            <div className="rounded-lg border border-[#21262d] bg-[#161b22] p-3">
-                                <p className="text-[10px] text-[#8b949e] mb-1">Mode</p>
-                                <p className="text-[16px] font-bold text-[#58a6ff]">{status.mode}</p>
+                            <div className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-3">
+                                <p className="text-xs text-[#64748b] mb-1">Mode</p>
+                                <p className="text-[16px] font-bold text-[#2861d5]">{status.mode}</p>
                             </div>
-                            <div className="rounded-lg border border-[#21262d] bg-[#161b22] p-3">
-                                <p className="text-[10px] text-[#8b949e] mb-1">Confidence</p>
-                                <p className="text-[16px] font-bold text-[#a371f7]">{status.config.confidence}%</p>
+                            <div className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-3">
+                                <p className="text-xs text-[#64748b] mb-1">Confidence</p>
+                                <p className="text-[16px] font-bold text-[#7c3aed]">{status.config.confidence}%</p>
                             </div>
-                            <div className="rounded-lg border border-[#21262d] bg-[#161b22] p-3">
-                                <p className="text-[10px] text-[#8b949e] mb-1">Reports</p>
+                            <div className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-3">
+                                <p className="text-xs text-[#64748b] mb-1">Reports</p>
                                 <p className="text-[16px] font-bold text-[#22d3ee]">{status.report_count}</p>
                             </div>
                         </div>
                     </>
                 )}
                 {reports.length > 0 && (
-                    <div className="rounded-lg border border-[#21262d] bg-[#161b22] p-4">
-                        <h3 className="text-[13px] font-semibold text-[#e6edf3] mb-3">Guardian Reports</h3>
+                    <div className="rounded-lg border border-[#e2e8f0] bg-[#ffffff] p-4">
+                        <h3 className="text-xs font-semibold text-[#0f172a] mb-3">Guardian Reports</h3>
                         <div className="space-y-2">
                             {reports.slice(0, 10).map(r => (
-                                <div key={r.id} className="p-3 rounded-md bg-[#0d1117] border border-[#21262d]">
+                                <div key={r.id} className="p-3 rounded-md bg-[#f8fafc] border border-[#e2e8f0]">
                                     <div className="flex items-center justify-between mb-1">
-                                        <span className="text-[12px] text-[#e6edf3] font-medium">{r.title}</span>
-                                        <span className={`text-[10px] ${r.result.status === "success" ? "text-emerald-400" : "text-amber-400"}`}>{r.result.status}</span>
+                                        <span className="text-xs text-[#0f172a] font-medium">{r.title}</span>
+                                        <span className={`text-xs ${r.result.status === "success" ? "text-emerald-400" : "text-amber-400"}`}>{r.result.status}</span>
                                     </div>
-                                    <p className="text-[10px] text-[#8b949e]">{r.namespace}/{r.target} · {r.action} · confidence {r.confidence}%</p>
+                                    <p className="text-xs text-[#64748b]">{r.namespace}/{r.target} · {r.action} · confidence {r.confidence}%</p>
                                 </div>
                             ))}
                         </div>
@@ -79,8 +79,8 @@ export default function NightGuardianPage() {
                 )}
                 {!status && !loading && (
                     <div className="text-center py-12">
-                        <Shield className="w-8 h-8 text-zinc-600 mx-auto mb-3" />
-                        <p className="text-sm text-zinc-400">{error ? "Cannot reach service" : "Night Guardian status unavailable"}</p>
+                        <Shield className="w-8 h-8 text-slate-400 mx-auto mb-3" />
+                        <p className="text-sm text-slate-600">{error ? "Cannot reach service" : "Night Guardian status unavailable"}</p>
                     </div>
                 )}
             </div>

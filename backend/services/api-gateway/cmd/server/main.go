@@ -5,11 +5,13 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/tagent-ai/tagent/backend/services/api-gateway/internal/auth"
 	"github.com/tagent-ai/tagent/backend/services/api-gateway/internal/cache"
 	"github.com/tagent-ai/tagent/backend/services/api-gateway/internal/handlers"
 	"github.com/tagent-ai/tagent/backend/services/api-gateway/internal/metrics"
@@ -19,11 +21,12 @@ import (
 )
 
 var (
-	discoveryURL   string
-	monitoringURL  string
-	aiEngineURL    string
-	remediationURL string
-	wsHub          *ws.Hub
+	discoveryURL     string
+	monitoringURL    string
+	aiEngineURL      string
+	remediationURL   string
+	documentationURL string
+	wsHub            *ws.Hub
 )
 
 func init() {
@@ -31,6 +34,7 @@ func init() {
 	monitoringURL = envOr("MONITORING_URL", "http://localhost:8082")
 	aiEngineURL = envOr("AI_ENGINE_URL", "http://localhost:8083")
 	remediationURL = envOr("REMEDIATION_URL", "http://localhost:8084")
+	documentationURL = envOr("DOCUMENTATION_URL", "http://localhost:8086")
 }
 
 func main() {
@@ -72,6 +76,17 @@ func main() {
 
 	// ===== Rate Limiting (Redis-backed) =====
 	router.Use(middleware.RateLimit(middleware.DefaultRateLimitConfig()))
+
+	// ===== Login store (MongoDB) + session tokens =====
+	authSvc := initAuth()
+	if envOr("AUTH_ENFORCE", "false") == "true" {
+		// Runs before the response cache so cached GETs cannot bypass auth.
+		router.Use(authSvc.EnforceAPI())
+		router.Use(authSvc.Authorize())
+		log.Printf("  Auth:        enforced on /api/v1")
+	} else {
+		log.Printf("  Auth:        login enabled, API enforcement off (set AUTH_ENFORCE=true)")
+	}
 
 	// ===== Response Caching (Redis-backed, 15s TTL for GET requests) =====
 	router.Use(middleware.ResponseCache(middleware.DefaultCacheConfig()))
@@ -135,7 +150,7 @@ func main() {
 	} else {
 		log.Printf("  Database:    disabled (DATABASE_URL not set)")
 	}
-	handlers.RegisterUserRoutes(router)
+	authSvc.Register(router)
 
 	// ===== Multi-Cluster Management =====
 	clusterMgr := multicluster.New(handlers.GetDB())
@@ -184,10 +199,54 @@ func main() {
 	// ===== Discovery Service =====
 	router.GET("/api/v1/clusters", proxyGet(discoveryURL, "/summary"))
 	router.GET("/api/v1/resources", proxyGet(discoveryURL, "/resources"))
+	router.GET("/api/v1/cluster-info", proxyGet(discoveryURL, "/cluster-info"))
 	router.GET("/api/v1/nodes", proxyGet(discoveryURL, "/nodes"))
+	router.GET("/api/v1/gpus", proxyGet(discoveryURL, "/gpus"))
+	router.GET("/api/v1/nodes/:name", func(c *gin.Context) {
+		proxyGet(discoveryURL, "/nodes/"+c.Param("name"))(c)
+	})
+	router.GET("/api/v1/nodes/:name/cloud", func(c *gin.Context) {
+		proxyGet(discoveryURL, "/nodes/"+c.Param("name")+"/cloud")(c)
+	})
 	router.GET("/api/v1/pods", proxyGetWithQuery(discoveryURL, "/pods"))
 	router.GET("/api/v1/deployments", proxyGet(discoveryURL, "/deployments"))
 	router.GET("/api/v1/services", proxyGet(discoveryURL, "/services"))
+	router.GET("/api/v1/workloads/counts", proxyGet(discoveryURL, "/workloads/counts"))
+	router.GET("/api/v1/cluster/version", proxyGet(discoveryURL, "/cluster/version"))
+	router.GET("/api/v1/cluster/crds", proxyGet(discoveryURL, "/cluster/crds"))
+	router.GET("/api/v1/gateway/:kind", func(c *gin.Context) {
+		path := "/gateway/" + url.PathEscape(c.Param("kind"))
+		if c.Request.URL.RawQuery != "" {
+			path += "?" + c.Request.URL.RawQuery
+		}
+		proxyGet(discoveryURL, path)(c)
+	})
+	router.GET("/api/v1/prometheus/targets", proxyGet(monitoringURL, "/prometheus/targets"))
+	router.GET("/api/v1/prometheus/rules", proxyGet(monitoringURL, "/prometheus/rules"))
+	router.GET("/api/v1/prometheus/alerts", proxyGet(monitoringURL, "/prometheus/alerts"))
+	router.GET("/api/v1/health/rollup", proxyGet(monitoringURL, "/health/rollup"))
+	router.GET("/api/v1/workloads/:kind", func(c *gin.Context) {
+		path := "/workloads/" + url.PathEscape(c.Param("kind"))
+		if c.Request.URL.RawQuery != "" {
+			path += "?" + c.Request.URL.RawQuery
+		}
+		proxyGet(discoveryURL, path)(c)
+	})
+	router.GET("/api/v1/secrets", func(c *gin.Context) {
+		path := "/secrets"
+		if c.Request.URL.RawQuery != "" {
+			path += "?" + c.Request.URL.RawQuery
+		}
+		proxyGet(discoveryURL, path)(c)
+	})
+	router.GET("/api/v1/helm/releases", func(c *gin.Context) {
+		path := "/helm/releases"
+		if c.Request.URL.RawQuery != "" {
+			path += "?" + c.Request.URL.RawQuery
+		}
+		proxyGet(discoveryURL, path)(c)
+	})
+	router.POST("/api/v1/rbac/can-i", proxyPost(discoveryURL, "/rbac/can-i"))
 	router.POST("/api/v1/scan", proxyPost(discoveryURL, "/scan"))
 
 	// ===== AI Engine =====
@@ -263,47 +322,53 @@ func main() {
 	router.POST("/api/v1/plugins/action", proxyPost(aiEngineURL, "/api/v1/plugins/action"))
 
 	// ===== AI Model Management (served by AI Engine) =====
-	router.GET("/api/v1/models/catalog", proxyGet(aiEngineURL, "/api/v1/models/catalog"))
-	router.GET("/api/v1/models/installed", proxyGet(aiEngineURL, "/api/v1/models/installed"))
-	router.GET("/api/v1/models/active", proxyGet(aiEngineURL, "/api/v1/models/active"))
-	router.POST("/api/v1/models/pull", proxyPost(aiEngineURL, "/api/v1/models/pull"))
+	router.GET("/api/v1/models/catalog", proxyModel(aiEngineURL, "/api/v1/models/catalog"))
+	router.GET("/api/v1/models/installed", proxyModel(aiEngineURL, "/api/v1/models/installed"))
+	router.GET("/api/v1/models/active", proxyModel(aiEngineURL, "/api/v1/models/active"))
+	router.GET("/api/v1/models/runtime", proxyModel(aiEngineURL, "/api/v1/models/runtime"))
+	router.GET("/api/v1/models/providers", proxyModel(aiEngineURL, "/api/v1/models/providers"))
+	router.GET("/api/v1/models/gcp/connections", proxyModel(aiEngineURL, "/api/v1/models/gcp/connections"))
+	router.POST("/api/v1/models/gcp/connections", proxyModel(aiEngineURL, "/api/v1/models/gcp/connections"))
+	router.DELETE("/api/v1/models/gcp/connections/:name", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/gcp/connections/"+url.PathEscape(c.Param("name")))(c)
+	})
+	router.GET("/api/v1/models/azure/connections", proxyModel(aiEngineURL, "/api/v1/models/azure/connections"))
+	router.POST("/api/v1/models/azure/connections", proxyModel(aiEngineURL, "/api/v1/models/azure/connections"))
+	router.DELETE("/api/v1/models/azure/connections/:name", func(c *gin.Context) {
+		// RawQuery (delete_resources=true) is forwarded by proxyModel.
+		proxyModel(aiEngineURL, "/api/v1/models/azure/connections/"+url.PathEscape(c.Param("name")))(c)
+	})
+	router.GET("/api/v1/models/providers/:provider/models", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/providers/"+url.PathEscape(c.Param("provider"))+"/models")(c)
+	})
+	router.GET("/api/v1/models/providers/:provider/catalog", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/providers/"+url.PathEscape(c.Param("provider"))+"/catalog")(c)
+	})
+	router.POST("/api/v1/models/azure/connections/:name/deployments", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/azure/connections/"+url.PathEscape(c.Param("name"))+"/deployments")(c)
+	})
+	router.DELETE("/api/v1/models/azure/connections/:name/deployments/:deployment", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/azure/connections/"+url.PathEscape(c.Param("name"))+"/deployments/"+url.PathEscape(c.Param("deployment")))(c)
+	})
+	router.POST("/api/v1/models/gcp/connections/:name/models", func(c *gin.Context) {
+		proxyModel(aiEngineURL, "/api/v1/models/gcp/connections/"+url.PathEscape(c.Param("name"))+"/models")(c)
+	})
+	router.DELETE("/api/v1/models/gcp/connections/:name/models/*model", func(c *gin.Context) {
+		m := strings.TrimPrefix(c.Param("model"), "/")
+		proxyModel(aiEngineURL, "/api/v1/models/gcp/connections/"+url.PathEscape(c.Param("name"))+"/models/"+url.PathEscape(m))(c)
+	})
+	router.POST("/api/v1/models/pull", proxyModel(aiEngineURL, "/api/v1/models/pull"))
 	router.GET("/api/v1/models/pull/status/*modelPath", func(c *gin.Context) {
 		modelPath := strings.TrimPrefix(c.Param("modelPath"), "/")
-		resp, err := http.Get(aiEngineURL + "/api/v1/models/pull/status/" + modelPath)
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyModel(aiEngineURL, "/api/v1/models/pull/status/"+url.PathEscape(modelPath))(c)
 	})
-	router.POST("/api/v1/models/switch", proxyPost(aiEngineURL, "/api/v1/models/switch"))
-	router.DELETE("/api/v1/models/delete", func(c *gin.Context) {
-		reqBody, _ := io.ReadAll(c.Request.Body)
-		req, _ := http.NewRequest(http.MethodDelete, aiEngineURL+"/api/v1/models/delete", strings.NewReader(string(reqBody)))
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
-	})
-	router.POST("/api/v1/models/cloud/key", proxyPost(aiEngineURL, "/api/v1/models/cloud/key"))
-	router.GET("/api/v1/models/cloud/keys", proxyGet(aiEngineURL, "/api/v1/models/cloud/keys"))
+	router.POST("/api/v1/models/switch", proxyModel(aiEngineURL, "/api/v1/models/switch"))
+	router.POST("/api/v1/models/test", proxyModel(aiEngineURL, "/api/v1/models/test"))
+	router.DELETE("/api/v1/models/delete", proxyModel(aiEngineURL, "/api/v1/models/delete"))
+	router.POST("/api/v1/models/cloud/key", proxyModel(aiEngineURL, "/api/v1/models/cloud/key"))
+	router.GET("/api/v1/models/cloud/keys", proxyModel(aiEngineURL, "/api/v1/models/cloud/keys"))
 	router.DELETE("/api/v1/models/cloud/key/:provider", func(c *gin.Context) {
-		req, _ := http.NewRequest(http.MethodDelete, aiEngineURL+"/api/v1/models/cloud/key/"+c.Param("provider"), nil)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyModel(aiEngineURL, "/api/v1/models/cloud/key/"+url.PathEscape(c.Param("provider")))(c)
 	})
 
 	// ===== Monitoring =====
@@ -311,6 +376,9 @@ func main() {
 	router.GET("/api/v1/metrics/cpu", proxyGet(monitoringURL, "/metrics/cpu"))
 	router.GET("/api/v1/metrics/memory", proxyGet(monitoringURL, "/metrics/memory"))
 	router.GET("/api/v1/metrics/network", proxyGet(monitoringURL, "/metrics/network"))
+	router.GET("/api/v1/metrics/node/:name", func(c *gin.Context) {
+		proxyGetWithQuery(monitoringURL, "/metrics/node/"+c.Param("name"))(c)
+	})
 	router.GET("/api/v1/metrics/traffic", proxyGet(monitoringURL, "/metrics/traffic"))
 	router.POST("/api/v1/logs/search", proxyPost(monitoringURL, "/logs/search"))
 	router.GET("/api/v1/traces", proxyGetWithQuery(monitoringURL, "/traces"))
@@ -335,72 +403,73 @@ func main() {
 	// ===== Escalation Chain =====
 	router.GET("/api/v1/escalation/config", proxyGet(notificationURL, "/escalation/config"))
 	router.PUT("/api/v1/escalation/config", proxyPut(notificationURL, "/escalation/config"))
+	router.GET("/api/v1/escalation/workflow", proxyIntegration(notificationURL, "/escalation/workflow"))
+	router.PUT("/api/v1/escalation/workflow", proxyIntegration(notificationURL, "/escalation/workflow"))
 	router.POST("/api/v1/escalation/trigger", proxyPost(notificationURL, "/escalation/trigger"))
 	router.POST("/api/v1/escalation/acknowledge", proxyPost(notificationURL, "/escalation/acknowledge"))
+	router.POST("/api/v1/escalation/pause", proxyPost(notificationURL, "/escalation/pause"))
+	router.POST("/api/v1/escalation/resume", proxyPost(notificationURL, "/escalation/resume"))
 	router.GET("/api/v1/escalation/active", proxyGet(notificationURL, "/escalation/active"))
 	router.GET("/api/v1/escalation/history", proxyGet(notificationURL, "/escalation/history"))
 
 	// ===== Integrations (served by Notification Service) =====
-	router.GET("/api/v1/integrations", proxyGet(notificationURL, "/integrations"))
-	router.GET("/api/v1/integrations/health", proxyGet(notificationURL, "/integrations/health"))
+	router.GET("/api/v1/notification/overview", proxyIntegration(notificationURL, "/notification/overview"))
+	router.GET("/api/v1/integrations/activity", proxyIntegration(notificationURL, "/integrations/activity"))
+	router.GET("/api/v1/integrations", proxyIntegration(notificationURL, "/integrations"))
+	router.GET("/api/v1/integrations/health", proxyIntegration(notificationURL, "/integrations/health"))
 	router.GET("/api/v1/integrations/:id", func(c *gin.Context) {
-		resp, err := http.Get(notificationURL + "/integrations/" + c.Param("id"))
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyIntegration(notificationURL, "/integrations/"+url.PathEscape(c.Param("id")))(c)
 	})
 	router.POST("/api/v1/integrations/:id/test", func(c *gin.Context) {
-		resp, err := http.Post(notificationURL+"/integrations/"+c.Param("id")+"/test", "application/json", nil)
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyIntegration(notificationURL, "/integrations/"+url.PathEscape(c.Param("id"))+"/test")(c)
 	})
-
-	// Integration Config (K8s Secrets management)
-	router.GET("/api/v1/integrations/config", proxyGet(notificationURL, "/integrations/config"))
+	router.POST("/api/v1/integrations/:id/send", func(c *gin.Context) {
+		proxyIntegration(notificationURL, "/integrations/"+url.PathEscape(c.Param("id"))+"/send")(c)
+	})
+	router.GET("/api/v1/integrations/config", proxyIntegration(notificationURL, "/integrations/config"))
 	router.GET("/api/v1/integrations/config/:id", func(c *gin.Context) {
-		resp, err := http.Get(notificationURL + "/integrations/config/" + c.Param("id"))
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyIntegration(notificationURL, "/integrations/config/"+url.PathEscape(c.Param("id")))(c)
 	})
 	router.POST("/api/v1/integrations/config/:id", func(c *gin.Context) {
-		reqBody, _ := io.ReadAll(c.Request.Body)
-		resp, err := http.Post(notificationURL+"/integrations/config/"+c.Param("id"), "application/json", strings.NewReader(string(reqBody)))
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyIntegration(notificationURL, "/integrations/config/"+url.PathEscape(c.Param("id")))(c)
 	})
 	router.DELETE("/api/v1/integrations/config/:id", func(c *gin.Context) {
-		req, _ := http.NewRequest(http.MethodDelete, notificationURL+"/integrations/config/"+c.Param("id"), nil)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			c.JSON(502, gin.H{"error": "upstream unreachable"})
-			return
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		c.Data(resp.StatusCode, "application/json", body)
+		proxyIntegration(notificationURL, "/integrations/config/"+url.PathEscape(c.Param("id")))(c)
+	})
+
+	// ===== Cloud accounts (served by Cloud Service) =====
+	// Writes need admin (unlisted in authz). Role ARNs and External IDs stay server-side.
+	cloudURL := envOr("CLOUD_URL", "http://localhost:8087")
+	// The cloud this cluster runs in, detected from nodes and verified with the pod's identity.
+	router.GET("/api/v1/cloud/host", proxyIntegration(cloudURL, "/cloud/host"))
+	router.POST("/api/v1/cloud/aws/bootstrap", proxyIntegration(cloudURL, "/cloud/aws/bootstrap"))
+	router.GET("/api/v1/cloud/aws/accounts", proxyIntegration(cloudURL, "/cloud/aws/accounts"))
+	router.POST("/api/v1/cloud/aws/accounts", proxyIntegration(cloudURL, "/cloud/aws/accounts"))
+	router.POST("/api/v1/cloud/aws/accounts/self", proxyIntegration(cloudURL, "/cloud/aws/accounts/self"))
+	router.DELETE("/api/v1/cloud/aws/accounts/:name", func(c *gin.Context) {
+		proxyIntegration(cloudURL, "/cloud/aws/accounts/"+url.PathEscape(c.Param("name")))(c)
+	})
+	router.GET("/api/v1/cloud/aws/accounts/:name/stacks", func(c *gin.Context) {
+		proxyIntegration(cloudURL, "/cloud/aws/accounts/"+url.PathEscape(c.Param("name"))+"/stacks")(c)
+	})
+	router.POST("/api/v1/cloud/aws/accounts/:name/stacks", func(c *gin.Context) {
+		proxyIntegration(cloudURL, "/cloud/aws/accounts/"+url.PathEscape(c.Param("name"))+"/stacks")(c)
+	})
+	router.DELETE("/api/v1/cloud/aws/accounts/:name/stacks/:stack", func(c *gin.Context) {
+		proxyIntegration(cloudURL, "/cloud/aws/accounts/"+url.PathEscape(c.Param("name"))+"/stacks/"+url.PathEscape(c.Param("stack")))(c)
 	})
 
 	// ===== Remediation =====
-	router.POST("/api/v1/remediation/execute", proxyPost(remediationURL, "/execute"))
+	router.GET("/api/v1/remediation/policy", proxyGet(remediationURL, "/policy"))
+	router.PUT("/api/v1/remediation/policy", proxyPutAs(remediationURL, "/policy"))
+	router.POST("/api/v1/remediation/execute", proxyPostAs(remediationURL, "/execute"))
+	router.GET("/api/v1/remediation/approvals", proxyGet(remediationURL, "/approvals"))
+	router.POST("/api/v1/remediation/approvals/:id/approve", func(c *gin.Context) {
+		proxyPostAs(remediationURL, "/approvals/"+url.PathEscape(c.Param("id"))+"/approve")(c)
+	})
+	router.POST("/api/v1/remediation/approvals/:id/reject", func(c *gin.Context) {
+		proxyPostAs(remediationURL, "/approvals/"+url.PathEscape(c.Param("id"))+"/reject")(c)
+	})
 	router.GET("/api/v1/remediation/history", proxyGet(remediationURL, "/history"))
 	router.GET("/api/v1/remediation/audit", proxyGet(remediationURL, "/audit"))
 	router.POST("/api/v1/guardian/enable", proxyPost(remediationURL, "/guardian/enable"))
@@ -481,6 +550,25 @@ func main() {
 		body, _ := io.ReadAll(resp.Body)
 		c.Data(resp.StatusCode, "text/html", body)
 	})
+	// Documentation service: reports stored there, as real PDF files.
+	router.GET("/api/v1/documents", proxyGet(documentationURL, "/reports"))
+	router.GET("/api/v1/documents/:id/pdf", func(c *gin.Context) {
+		resp, err := http.Get(documentationURL + "/reports/" + url.PathEscape(c.Param("id")) + "/pdf")
+		if err != nil {
+			c.JSON(502, gin.H{"error": "documentation service unreachable"})
+			return
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		ct := resp.Header.Get("Content-Type")
+		if ct == "" {
+			ct = "application/octet-stream"
+		}
+		if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+			c.Header("Content-Disposition", cd)
+		}
+		c.Data(resp.StatusCode, ct, body)
+	})
 	router.POST("/api/v1/reports/generate", proxyPost(aiEngineURL, "/api/v1/reports/generate"))
 	router.POST("/api/v1/reports/generate-all", proxyPost(aiEngineURL, "/api/v1/reports/generate-all"))
 
@@ -513,6 +601,7 @@ func main() {
 	// ===== Logs (from Discovery Service — reads pod logs via K8s API) =====
 	router.GET("/api/v1/logs", proxyGetWithQuery(discoveryURL, "/logs"))
 
+	registerOpenAPI(router, "0.2.0") // after every route, so the spec lists them all
 	log.Printf("Tagent API Gateway starting on port %s", port)
 	log.Printf("  Discovery:   %s", discoveryURL)
 	log.Printf("  Monitoring:  %s", monitoringURL)
@@ -568,6 +657,32 @@ func proxyPost(upstream, path string) gin.HandlerFunc {
 	}
 }
 
+// proxyPostAs is proxyPost plus an X-Tagent-User header taken from the verified
+// session. It is set here, never copied from the client's request, so a caller
+// cannot claim to be someone else.
+func proxyPostAs(upstream, path string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		reqBody, _ := io.ReadAll(c.Request.Body)
+		req, err := http.NewRequest(http.MethodPost, upstream+path, strings.NewReader(string(reqBody)))
+		if err != nil {
+			c.JSON(500, gin.H{"error": err.Error()})
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if a := auth.CurrentAccount(c); a != nil {
+			req.Header.Set("X-Tagent-User", a.Email)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			c.JSON(502, gin.H{"error": "upstream unreachable", "service": upstream})
+			return
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		c.Data(resp.StatusCode, "application/json", body)
+	}
+}
+
 func proxyPut(upstream, path string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		reqBody, _ := io.ReadAll(c.Request.Body)
@@ -585,6 +700,29 @@ func proxyPut(upstream, path string) gin.HandlerFunc {
 		defer resp.Body.Close()
 		body, _ := io.ReadAll(resp.Body)
 		c.Data(resp.StatusCode, "application/json", body)
+	}
+}
+
+func proxyPutAs(upstream, path string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		body, _ := io.ReadAll(c.Request.Body)
+		req, err := http.NewRequest(http.MethodPut, upstream+path, strings.NewReader(string(body)))
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if account := auth.CurrentAccount(c); account != nil {
+			req.Header.Set("X-Tagent-User", account.Email)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "upstream unreachable", "service": upstream})
+			return
+		}
+		defer resp.Body.Close()
+		result, _ := io.ReadAll(resp.Body)
+		c.Data(resp.StatusCode, "application/json", result)
 	}
 }
 

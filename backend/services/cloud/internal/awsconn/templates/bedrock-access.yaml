@@ -1,0 +1,47 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Tagent Bedrock access role. Allows invoking Amazon Bedrock models. Model access
+  itself must still be enabled in the Bedrock console.
+Parameters:
+  TagentPrincipalArn:
+    Type: String
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+Resources:
+  BedrockAccessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: tagent-bedrock-access
+      Path: /tagent/
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TagentPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: tagent-bedrock-invoke
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                  - bedrock:Converse
+                  - bedrock:ConverseStream
+                  - bedrock:ListFoundationModels
+                  - bedrock:GetFoundationModel
+                  - bedrock:ListInferenceProfiles
+                  - bedrock:GetInferenceProfile
+                Resource: "*"
+Outputs:
+  RoleArn:
+    Value: !GetAtt BedrockAccessRole.Arn

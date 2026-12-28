@@ -40,7 +40,7 @@ function deriveAlerts(incidents: Incident[], predictions: RiskPrediction[]): Ale
 
     for (const inc of incidents.slice(0, 3)) {
         const isHigh = inc.severity === "critical" || inc.severity === "high";
-        const color = inc.severity === "critical" ? "#f85149" : inc.severity === "high" ? "#f0883e" : "#a371f7";
+        const color = inc.severity === "critical" ? "#dc2626" : inc.severity === "high" ? "#d97706" : "#7c3aed";
         alerts.push({
             icon: isHigh ? "warning" : "refresh",
             title: inc.title.length > 30 ? inc.title.slice(0, 28) + "…" : inc.title,
@@ -55,7 +55,7 @@ function deriveAlerts(incidents: Incident[], predictions: RiskPrediction[]): Ale
 
     for (const pred of predictions.slice(0, 2)) {
         const prob = pred.probability;
-        const color = prob > 0.7 ? "#f85149" : prob > 0.4 ? "#f0883e" : "#3fb950";
+        const color = prob > 0.7 ? "#dc2626" : prob > 0.4 ? "#d97706" : "#059669";
         alerts.push({
             icon: "cpu",
             title: pred.preventive_action.length > 30 ? pred.preventive_action.slice(0, 28) + "…" : pred.preventive_action,
@@ -74,9 +74,9 @@ function deriveAlerts(incidents: Incident[], predictions: RiskPrediction[]): Ale
             title: "Workload Stability",
             description: "All workloads are stable. No incidents detected.",
             confidence: 98,
-            color: "#3fb950",
+            color: "#059669",
             bgColor: "rgba(63,185,80,0.15)",
-            sparkColor: "#3fb950",
+            sparkColor: "#059669",
             sparkPoints: "0,9 8,8 16,9 24,8 32,9 40,8 48,9",
         });
     }
@@ -89,7 +89,7 @@ function deriveRecommendations(incidents: Incident[], predictions: RiskPredictio
 
     for (const pred of predictions.slice(0, 2)) {
         const prob = pred.probability;
-        const color = prob > 0.7 ? "#f85149" : "#f0883e";
+        const color = prob > 0.7 ? "#dc2626" : "#d97706";
         recs.push({
             icon: prob > 0.7 ? "warning" : "memory",
             color,
@@ -103,7 +103,7 @@ function deriveRecommendations(incidents: Incident[], predictions: RiskPredictio
     for (const inc of incidents.filter(i => i.status === "active").slice(0, 1)) {
         recs.push({
             icon: "refresh",
-            color: "#f85149",
+            color: "#dc2626",
             bgColor: "rgba(248,81,73,0.15)",
             title: inc.rootCause ? "Fix root cause" : "Investigate incident",
             detail: inc.title.length > 30 ? inc.title.slice(0, 28) + "…" : inc.title,
@@ -154,7 +154,7 @@ export function AIInsightsSidebar() {
     const offset = circumference - (confidence / 100) * circumference;
 
     return (
-        <aside className="rounded-[10px] border border-[#21262d] bg-[#161b22] p-3.5 self-start xl:sticky xl:top-4 max-h-[calc(100vh-90px)] overflow-y-auto wi-scrollbar">
+        <aside className="rounded-[10px] border border-[#e2e8f0] bg-[#ffffff] p-3.5 self-start xl:sticky xl:top-4 max-h-[calc(100vh-90px)] overflow-y-auto wi-scrollbar">
             {/* Header */}
             <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
@@ -169,28 +169,28 @@ export function AIInsightsSidebar() {
                         </svg>
                     </div>
                     <div>
-                        <h3 className="text-[13px] font-semibold text-[#e6edf3] leading-tight">AI Insights</h3>
-                        <p className="text-[9px] text-[#8b949e]">Powered by Tagent AI</p>
+                        <h3 className="text-xs font-semibold text-[#0f172a] leading-tight">AI Insights</h3>
+                        <p className="text-xs text-[#64748b]">Powered by Tagent AI</p>
                     </div>
                 </div>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="#a371f7">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#7c3aed">
                     <path d="M12 0L14 9L24 12L14 15L12 24L10 15L0 12L10 9Z" />
                 </svg>
             </div>
 
             {/* Overall Cluster Confidence */}
-            <div className="rounded-lg bg-[#0d1117] border border-[#21262d] p-3 mb-3">
+            <div className="rounded-lg bg-[#f8fafc] border border-[#e2e8f0] p-3 mb-3">
                 <div className="flex items-center gap-3">
                     {/* Donut */}
                     <div className="relative shrink-0">
                         <svg width="56" height="56" viewBox="0 0 56 56">
                             <defs>
                                 <linearGradient id="conf-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stopColor="#a371f7" />
-                                    <stop offset="100%" stopColor="#3fb950" />
+                                    <stop offset="0%" stopColor="#7c3aed" />
+                                    <stop offset="100%" stopColor="#059669" />
                                 </linearGradient>
                             </defs>
-                            <circle cx="28" cy="28" r="24" fill="none" stroke="#21262d" strokeWidth="4" />
+                            <circle cx="28" cy="28" r="24" fill="none" stroke="#e2e8f0" strokeWidth="4" />
                             <circle
                                 cx="28"
                                 cy="28"
@@ -205,21 +205,21 @@ export function AIInsightsSidebar() {
                             />
                         </svg>
                         <div className="absolute inset-0 flex items-center justify-center">
-                            <span className="text-[14px] font-bold text-[#a371f7]">{confidence}%</span>
+                            <span className="text-[14px] font-bold text-[#7c3aed]">{confidence}%</span>
                         </div>
                     </div>
                     <div className="flex-1 min-w-0">
-                        <p className="text-[12px] font-semibold text-[#e6edf3]">Overall Cluster Confidence</p>
-                        <div className="w-full h-1.5 rounded-full bg-[#21262d] mt-1.5 overflow-hidden">
+                        <p className="text-xs font-semibold text-[#0f172a]">Overall Cluster Confidence</p>
+                        <div className="w-full h-1.5 rounded-full bg-[#e2e8f0] mt-1.5 overflow-hidden">
                             <div
                                 className="h-full rounded-full"
                                 style={{
                                     width: `${confidence}%`,
-                                    background: "linear-gradient(90deg, #a371f7, #3fb950)",
+                                    background: "linear-gradient(90deg, #7c3aed, #059669)",
                                 }}
                             />
                         </div>
-                        <p className="text-[10px] text-[#3fb950] mt-1.5 flex items-center gap-1">
+                        <p className="text-xs text-[#059669] mt-1.5 flex items-center gap-1">
                             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
                                 <polyline points="20 6 9 17 4 12" />
                             </svg>
@@ -239,9 +239,9 @@ export function AIInsightsSidebar() {
             {/* AI Recommendations */}
             <div className="mt-4">
                 <div className="flex items-center justify-between mb-2.5">
-                    <h4 className="text-[12px] font-semibold text-[#e6edf3]">AI Recommendations</h4>
+                    <h4 className="text-xs font-semibold text-[#0f172a]">AI Recommendations</h4>
                     <span
-                        className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white"
+                        className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-xs font-bold text-white"
                         style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
                     >
                         {recommendations.length}
@@ -252,7 +252,7 @@ export function AIInsightsSidebar() {
                         <RecommendationRow key={i} rec={rec} />
                     ))}
                 </div>
-                <button className="mt-2.5 text-[11px] text-[#58a6ff] hover:text-[#79c0ff] transition-colors flex items-center gap-1 font-medium">
+                <button className="mt-2.5 text-xs text-[#2861d5] hover:text-[#214fb8] transition-colors flex items-center gap-1 font-medium">
                     View all recommendations
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <line x1="5" y1="12" x2="19" y2="12" />
@@ -268,7 +268,7 @@ export function AIInsightsSidebar() {
 
 function AlertCard({ alert }: { alert: Alert }) {
     return (
-        <div className="rounded-lg bg-[#0d1117] border border-[#21262d] p-2.5 hover:border-[#30363d] transition-colors group cursor-pointer">
+        <div className="rounded-lg bg-[#f8fafc] border border-[#e2e8f0] p-2.5 hover:border-[#cbd5e1] transition-colors group cursor-pointer">
             <div className="flex items-start gap-2">
                 <div
                     className="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
@@ -278,17 +278,17 @@ function AlertCard({ alert }: { alert: Alert }) {
                 </div>
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <p className="text-[11.5px] font-semibold leading-tight" style={{ color: alert.color }}>
+                        <p className="text-xs font-semibold leading-tight" style={{ color: alert.color }}>
                             {alert.title}
                         </p>
                         <Sparkline points={alert.sparkPoints} color={alert.sparkColor} />
                     </div>
-                    <p className="text-[10.5px] text-[#8b949e] leading-snug">{alert.description}</p>
+                    <p className="text-xs text-[#64748b] leading-snug">{alert.description}</p>
                     <div className="flex items-center justify-between mt-1">
-                        <span className="text-[10px] text-[#6e7681] font-mono">
+                        <span className="text-xs text-[#94a3b8] font-mono">
                             Confidence {alert.confidence}%
                         </span>
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#6e7681" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="group-hover:text-[#e6edf3] transition-colors">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="group-hover:text-[#0f172a] transition-colors">
                             <polyline points="9 18 15 12 9 6" />
                         </svg>
                     </div>
@@ -318,11 +318,11 @@ function Sparkline({ points, color }: { points: string; color: string }) {
 
 function RecommendationRow({ rec }: { rec: Recommendation }) {
     const impactStyle = rec.impact === "High"
-        ? { bg: "rgba(248,81,73,0.1)", color: "#f85149", border: "rgba(248,81,73,0.3)" }
-        : { bg: "rgba(240,136,62,0.1)", color: "#f0883e", border: "rgba(240,136,62,0.3)" };
+        ? { bg: "rgba(248,81,73,0.1)", color: "#dc2626", border: "rgba(248,81,73,0.3)" }
+        : { bg: "rgba(240,136,62,0.1)", color: "#d97706", border: "rgba(240,136,62,0.3)" };
 
     return (
-        <div className="flex items-center gap-2 p-2 rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors group cursor-pointer">
+        <div className="flex items-center gap-2 p-2 rounded-md bg-[#f8fafc] border border-[#e2e8f0] hover:border-[#cbd5e1] transition-colors group cursor-pointer">
             <div
                 className="w-6 h-6 rounded flex items-center justify-center shrink-0"
                 style={{ background: rec.bgColor }}
@@ -330,11 +330,11 @@ function RecommendationRow({ rec }: { rec: Recommendation }) {
                 <AlertIcon icon={rec.icon} color={rec.color} size={12} />
             </div>
             <div className="flex-1 min-w-0">
-                <p className="text-[11px] font-semibold text-[#e6edf3] truncate">{rec.title}</p>
-                <p className="text-[10px] text-[#8b949e] truncate">{rec.detail}</p>
+                <p className="text-xs font-semibold text-[#0f172a] truncate">{rec.title}</p>
+                <p className="text-xs text-[#64748b] truncate">{rec.detail}</p>
             </div>
             <span
-                className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded shrink-0"
+                className="text-xs font-semibold px-1.5 py-0.5 rounded shrink-0"
                 style={{
                     background: impactStyle.bg,
                     color: impactStyle.color,
@@ -343,7 +343,7 @@ function RecommendationRow({ rec }: { rec: Recommendation }) {
             >
                 {rec.impact} Impact
             </span>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#6e7681" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 group-hover:text-[#e6edf3] transition-colors">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 group-hover:text-[#0f172a] transition-colors">
                 <polyline points="9 18 15 12 9 6" />
             </svg>
         </div>

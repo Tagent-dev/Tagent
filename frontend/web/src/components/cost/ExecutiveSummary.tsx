@@ -27,40 +27,53 @@ export function ExecutiveSummary() {
     const trendLabel = trend === "improving" ? "↘ vs last month" : trend === "degrading" ? "↗ vs last month" : "→ stable";
     const criticalIssues = riskData ? riskData.critical_count : 0;
     const healthLabel = criticalIssues === 0 ? "No critical issues" : `${criticalIssues} critical issue${criticalIssues > 1 ? "s" : ""}`;
-    const healthColor = criticalIssues === 0 ? "#3fb950" : "#f85149";
+    const healthColor = criticalIssues === 0 ? "#059669" : "#dc2626";
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3]">Executive Summary</h3>
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#a371f7]/15 text-[#a371f7] font-semibold">AI Generated</span>
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 className="text-sm font-semibold text-slate-900">Executive Summary</h3>
+                    <p className="mt-0.5 text-xs text-slate-500">Live cost and risk intelligence</p>
+                </div>
+                <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2 py-1 text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                    AI Generated
+                </span>
             </div>
-            <p className="text-[11px] text-[#8b949e] leading-relaxed mb-3">
-                Infrastructure spending remains healthy and within budget. AI has identified {savings} in potential monthly savings across {recCount} optimization opportunities.
+
+            <p className="mb-4 text-xs leading-relaxed text-slate-500">
+                Infrastructure spending remains healthy and within budget. AI has identified <span className="font-semibold text-slate-700">{savings}</span> in potential monthly savings across <span className="font-semibold text-slate-700">{recCount}</span> optimization opportunities.
             </p>
-            <div className="grid grid-cols-2 gap-2 mb-3">
-                <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2 text-center">
-                    <p className="text-[9px] text-[#8b949e]">Overall Efficiency</p>
-                    <p className="text-[16px] font-bold text-[#3fb950] font-mono">{efficiency}</p>
+
+            <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-xs font-medium text-slate-500">Overall Efficiency</p>
+                    <p className="mt-1 font-mono text-lg font-bold tracking-tight text-emerald-600">{efficiency}</p>
                 </div>
-                <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2 text-center">
-                    <p className="text-[9px] text-[#8b949e]">Cost Efficiency</p>
-                    <p className="text-[16px] font-bold text-[#3fb950] font-mono">{overallLevel || "—"}</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-xs font-medium text-slate-500">Cost Efficiency</p>
+                    <p className="mt-1 font-mono text-lg font-bold tracking-tight text-emerald-600">{overallLevel || "—"}</p>
                 </div>
-                <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2 text-center">
-                    <p className="text-[9px] text-[#8b949e]">Budget Health</p>
-                    <p className="text-[16px] font-bold text-[#3fb950] font-mono">Good</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-xs font-medium text-slate-500">Budget Health</p>
+                    <p className="mt-1 font-mono text-lg font-bold tracking-tight text-emerald-600">Good</p>
                 </div>
-                <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2 text-center">
-                    <p className="text-[9px] text-[#8b949e]">Cost Trend</p>
-                    <p className="text-[11px] font-semibold text-[#3fb950]">{trendLabel}</p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-xs font-medium text-slate-500">Cost Trend</p>
+                    <p className="mt-1.5 text-xs font-semibold text-blue-600">{trendLabel}</p>
                 </div>
             </div>
-            <div className="flex items-center justify-between text-[10px] pt-2 border-t border-[#21262d]">
-                <span className="text-[#8b949e]">Risk Level <span className="text-[#3fb950] font-semibold ml-1">{riskData ? `${riskData.overall_score}%` : "—"}</span></span>
-                <span className="font-semibold" style={{ color: healthColor }}>{healthLabel}</span>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs">
+                <span className="text-slate-500">
+                    Risk Level <span className="ml-1 font-mono font-semibold text-slate-900">{riskData ? `${riskData.overall_score}%` : "—"}</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: healthColor }}>
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                    {healthLabel}
+                </span>
             </div>
-            <p className="text-[9px] text-[#6e7681] mt-2">Generated with {aiConfidence > 0 ? `${aiConfidence}%` : "—"} confidence. AI-powered analysis.</p>
-        </div>
+            <p className="mt-2 text-xs text-slate-500">Generated with {aiConfidence > 0 ? `${aiConfidence}%` : "—"} confidence. AI-powered analysis.</p>
+        </section>
     );
 }

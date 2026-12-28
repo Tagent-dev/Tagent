@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { getPlatformMode } from "@/lib/platform-mode";
 import { usePathname, useRouter } from "next/navigation";
+import { getSessionAccount, getSessionToken, SESSION_EVENT, type SessionAccount } from "@/lib/session";
 
 // ─── Auth Gate ───────────────────────────────────────────────────────────────
-// Checks if setup is complete. If not, redirects to /setup.
-// Public routes (setup, access) bypass this check.
+// Requires a signed-in session. Public routes (setup, access) bypass this.
 
 const PUBLIC_ROUTES = ["/setup", "/access"];
 
@@ -15,19 +16,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     const [ready, setReady] = useState(false);
 
     useEffect(() => {
-        // Skip auth check for public routes
         if (PUBLIC_ROUTES.some(r => pathname.startsWith(r))) {
             setReady(true);
             return;
         }
-
-        // Check if setup is complete
-        const setupComplete = localStorage.getItem("tagent_setup_complete");
-        if (!setupComplete) {
+        if (getPlatformMode() !== "demo" && !getSessionToken()) {
             router.replace("/setup");
             return;
         }
-
         setReady(true);
     }, [pathname, router]);
 
@@ -35,27 +31,29 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
 }
 
-// ─── Helper: Get current user info ──────────────────────────────────────────
+// ─── Helpers: current user info ─────────────────────────────────────────────
 
-export function getCurrentUser(): { name: string; email: string; company: string; role: string; isAdmin: boolean } | null {
-    if (typeof window === "undefined") return null;
-
-    // Check if there's a user session (from unique link access)
-    const userStr = localStorage.getItem("tagent_current_user");
-    if (userStr) {
-        return JSON.parse(userStr);
-    }
-
-    // Fall back to admin
-    const adminStr = localStorage.getItem("tagent_admin");
-    if (adminStr) {
-        return { ...JSON.parse(adminStr), isAdmin: true };
-    }
-
-    return null;
+export function getCurrentUser(): (SessionAccount & { isAdmin: boolean }) | null {
+    const a = getSessionAccount();
+    return a ? { ...a, isAdmin: a.is_admin } : null;
 }
 
 export function isAdmin(): boolean {
-    const user = getCurrentUser();
-    return user?.isAdmin === true;
+    return getSessionAccount()?.is_admin === true;
+}
+
+/** React hook that re-renders when the session changes. */
+export function useSessionAccount(): SessionAccount | null {
+    const [account, setAccount] = useState<SessionAccount | null>(null);
+    useEffect(() => {
+        const sync = () => setAccount(getSessionAccount());
+        sync();
+        window.addEventListener(SESSION_EVENT, sync);
+        window.addEventListener("storage", sync);
+        return () => {
+            window.removeEventListener(SESSION_EVENT, sync);
+            window.removeEventListener("storage", sync);
+        };
+    }, []);
+    return account;
 }

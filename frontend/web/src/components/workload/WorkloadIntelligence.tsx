@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { StatsRow } from "./StatsRow";
 import { WorkloadTopologyPanel } from "./WorkloadTopologyPanel";
 import { WorkloadExplorer } from "./WorkloadExplorer";
@@ -8,12 +7,12 @@ import { AIInsightsSidebar } from "./AIInsightsSidebar";
 
 export function WorkloadIntelligence() {
     return (
-        <div className="flex-1 overflow-y-auto wi-scrollbar bg-[#0d1117]">
+        <div className="flex-1 overflow-y-auto wi-scrollbar bg-background text-slate-900">
             <style jsx global>{`
                 .wi-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-                .wi-scrollbar::-webkit-scrollbar-track { background: #161b22; }
-                .wi-scrollbar::-webkit-scrollbar-thumb { background: #30363d; border-radius: 3px; }
-                .wi-scrollbar::-webkit-scrollbar-thumb:hover { background: #484f58; }
+                .wi-scrollbar::-webkit-scrollbar-track { background: #f8fafc; }
+                .wi-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+                .wi-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 
                 @keyframes wi-dash {
                     to { stroke-dashoffset: -24; }
@@ -39,9 +38,18 @@ export function WorkloadIntelligence() {
                     50% { opacity: 1; transform: scale(1.2); }
                 }
                 .wi-sparkle { animation: wi-sparkle 2s ease-in-out infinite; }
+
+                @media (prefers-reduced-motion: reduce) {
+                    .wi-flow-high, .wi-flow-medium, .wi-flow-low,
+                    .wi-live-dot, .wi-ring-fill, .wi-sparkle {
+                        animation: none !important;
+                    }
+                    .wi-motion { transition: none !important; }
+                }
             `}</style>
 
-            <div className="px-4 pt-4 pb-6">
+            <div className="workspace-page">
+                <div><h2 className="page-heading">Workload health</h2><p className="mt-1.5 text-sm text-slate-500">Inspect pod health, workload relationships, and operational insights.</p></div>
                 {/* Stats Row (header lives in global TopBar) */}
                 <StatsRow />
 

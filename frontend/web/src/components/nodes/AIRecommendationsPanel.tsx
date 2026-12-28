@@ -1,16 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getRiskSummary, getRiskPredictions, type RiskSummaryResponse, type RiskPrediction } from "@/lib/api";
+import { getRiskSummary, getRiskPredictions, type RiskSummaryResponse } from "@/lib/api";
 
-function generateSparkFromSeed(seed: number): string {
-    const points: string[] = [];
-    let y = 12;
-    for (let x = 0; x <= 96; x += 8) {
-        y = Math.max(2, Math.min(18, y + ((seed * (x + 1) * 31 + 7) % 7) - 3));
-        points.push(`${x},${y}`);
-    }
-    return points.join(" ");
+// Predictions carry no history, so the line is drawn at the real probability
+// instead of an invented trend.
+function sparkAtProbability(probability: number): string {
+    const y = Math.round(Math.max(2, Math.min(18, 18 - probability * 16)));
+    return `0,${y} 96,${y}`;
 }
 
 // ─── AI Recommendations Sidebar ──────────────────────────────────────────────
@@ -32,55 +29,12 @@ interface Rec {
     sparkColor: string;
 }
 
-const RECS: Rec[] = [
-    {
-        icon: "scale",
-        iconColor: "#3fb950", iconBg: "rgba(63,185,80,0.15)",
-        title: "Scale Node Group",
-        badge: "Proactive", badgeColor: "#3fb950", badgeBg: "rgba(63,185,80,0.15)",
-        description: "Worker group in us-east-1 showing increasing CPU pressure.",
-        impactLabel: "Impact", impactValue: "+28% stability", impactColor: "#3fb950",
-        confidence: 94,
-        sparkColor: "#3fb950",
-        sparkPoints: "0,18 8,16 16,17 24,12 32,13 40,8 48,9 56,5 64,6 72,3 80,4 88,2 96,3",
-    },
-    {
-        icon: "drain",
-        iconColor: "#f0883e", iconBg: "rgba(240,136,62,0.15)",
-        title: "Drain Node",
-        badge: "Recommended", badgeColor: "#f0883e", badgeBg: "rgba(240,136,62,0.15)",
-        description: "ip-10-0-2-15 showing disk errors and high IO wait.",
-        impactLabel: "Impact", impactValue: "Prevent failure", impactColor: "#f0883e",
-        confidence: 91,
-        sparkColor: "#f0883e",
-        sparkPoints: "0,15 8,16 16,13 24,14 32,11 40,12 48,9 56,10 64,7 72,8 80,5 88,6 96,4",
-    },
-    {
-        icon: "resize",
-        iconColor: "#a371f7", iconBg: "rgba(163,113,247,0.15)",
-        title: "Right-size Instance",
-        badge: "Optimization", badgeColor: "#a371f7", badgeBg: "rgba(163,113,247,0.15)",
-        description: "Node group in eu-central-1 over-provisioned.",
-        impactLabel: "Impact", impactValue: "Save $1,240/mo", impactColor: "#3fb950",
-        confidence: 89,
-        sparkColor: "#22d3ee",
-        sparkPoints: "0,14 8,12 16,15 24,10 32,13 40,8 48,11 56,6 64,9 72,4 80,7 88,3 96,5",
-    },
-    {
-        icon: "update",
-        iconColor: "#a371f7", iconBg: "rgba(163,113,247,0.15)",
-        title: "Update Available",
-        badge: "Security", badgeColor: "#f0883e", badgeBg: "rgba(240,136,62,0.15)",
-        description: "3 nodes have security updates available.",
-        impactLabel: "Impact", impactValue: "Reduce risk", impactColor: "#f85149",
-        confidence: 96,
-        sparkColor: "#a371f7",
-        sparkPoints: "0,16 8,14 16,11 24,15 32,9 40,12 48,7 56,10 64,5 72,8 80,3 88,6 96,2",
-    },
-];
 
 export function AIRecommendationsPanel() {
     const [recs, setRecs] = useState<Rec[]>([]);
+    const [summary, setSummary] = useState<RiskSummaryResponse | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(false);
 
     useEffect(() => {
         async function load() {
@@ -94,7 +48,7 @@ export function AIRecommendationsPanel() {
 
                 for (const pred of preds.slice(0, 4)) {
                     const prob = pred.probability;
-                    const color = prob > 0.7 ? "#f85149" : prob > 0.4 ? "#f0883e" : "#3fb950";
+                    const color = prob > 0.7 ? "#dc2626" : prob > 0.4 ? "#d97706" : "#059669";
                     derived.push({
                         icon: prob > 0.7 ? "scale" : prob > 0.4 ? "drain" : "resize",
                         iconColor: color,
@@ -109,42 +63,71 @@ export function AIRecommendationsPanel() {
                         impactColor: color,
                         confidence: Math.round(pred.probability * 100),
                         sparkColor: color,
-                        sparkPoints: generateSparkFromSeed(derived.length),
+                        sparkPoints: sparkAtProbability(prob),
                     });
                 }
                 setRecs(derived);
-            } catch { }
+                setSummary(riskData);
+                setError(false);
+            } catch {
+                setError(true);
+            } finally {
+                setLoading(false);
+            }
         }
         load();
         const interval = setInterval(load, 15000);
         return () => clearInterval(interval);
     }, []);
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] flex flex-col overflow-hidden">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-white shadow-card">
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#21262d]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
                 <div className="flex items-center gap-2">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="#a371f7"><path d="M12 0L14 9L24 12L14 15L12 24L10 15L0 12L10 9Z" /></svg>
-                    <h3 className="text-[14px] font-semibold text-[#e6edf3]">AI Recommendations</h3>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="#2861d5" aria-hidden="true"><path d="M12 0L14 9L24 12L14 15L12 24L10 15L0 12L10 9Z" /></svg>
+                    <h3 className="text-sm font-semibold text-slate-900">AI Recommendations</h3>
                 </div>
-                <button className="text-[11px] text-[#58a6ff] hover:text-[#79c0ff] font-medium">View all</button>
+                <button className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">View all</button>
             </div>
 
             {/* Recommendations */}
-            <div className="px-3 py-3">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                    {recs.map((rec, i) => (
-                        <RecCard key={i} rec={rec} />
-                    ))}
-                </div>
+            <div className="p-3 sm:p-4">
+                {loading ? (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label="Loading AI recommendations">
+                        {[0, 1].map(item => <div key={item} className="h-28 animate-pulse rounded-lg border border-slate-200 bg-slate-50" />)}
+                    </div>
+                ) : error ? (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-6 text-center text-sm text-red-700" role="alert">Recommendations are temporarily unavailable.</div>
+                ) : recs.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center">
+                        <p className="text-sm font-medium text-slate-900">No recommendations right now</p>
+                        <p className="mt-1 text-xs text-slate-500">The cluster has no active predictive actions.</p>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        {recs.map((rec, i) => <RecCard key={i} rec={rec} />)}
+                    </div>
+                )}
 
-                {/* Anomaly + Saturation gauges (4 in a row) */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
-                    <GaugeCard label="Anomaly" value={4} unit="%" status="Low" statusColor="#3fb950" sparkColor="#3fb950" sparkPoints="0,8 12,7 24,9 36,6 48,8 60,5 72,7 84,4 96,6" />
-                    <GaugeCard label="Saturation (1h)" value={67} unit="%" status="High" statusColor="#f85149" subStatus="At Risk" subStatusColor="#f0883e" sparkColor="#f0883e" sparkPoints="0,12 12,10 24,11 36,8 48,9 60,6 72,7 84,4 96,5" />
-                    <GaugeCard label="Anomaly" value={4} unit="%" status="Low" statusColor="#3fb950" sparkColor="#3fb950" sparkPoints="0,8 12,7 24,9 36,6 48,8 60,5 72,7 84,4 96,6" hideMenu />
-                    <GaugeCard label="Saturation (1h)" value={18} unit="%" status="Safe" statusColor="#3fb950" subStatus="Safe" subStatusColor="#3fb950" sparkColor="#3fb950" sparkPoints="0,8 12,9 24,7 36,8 48,6 60,7 72,5 84,6 96,4" hideMenu />
-                </div>
+                {/* Live risk gauges from the AI engine's risk summary (no history yet, so flat lines) */}
+                {summary && (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {[
+                            { label: "Overall risk", value: Math.round(summary.overall_score), unit: "/100" },
+                            { label: "At-risk services", value: summary.total_services_at_risk, unit: "" },
+                            { label: "Critical / high", value: summary.critical_count + summary.high_count, unit: "" },
+                            { label: "AI confidence", value: Math.round(summary.ai_confidence), unit: "%" },
+                        ].map((g, i) => {
+                            const level = i === 0 ? summary.overall_level : g.value > 0 && i < 3 ? (i === 2 ? "high" : "medium") : "low";
+                            const color = level === "critical" || level === "high" ? "#dc2626" : level === "medium" ? "#d97706" : "#059669";
+                            const status = i === 3 ? "Model" : level.charAt(0).toUpperCase() + level.slice(1);
+                            return (
+                                <GaugeCard key={g.label} label={g.label} value={g.value} unit={g.unit} status={status} statusColor={i === 3 ? "#2861d5" : color}
+                                    sparkColor={i === 3 ? "#2861d5" : color} sparkPoints="0,10 96,10" hideMenu={i > 1} />
+                            );
+                        })}
+                    </div>
+                )}
             </div>
         </div>
     );
@@ -154,27 +137,27 @@ export function AIRecommendationsPanel() {
 
 function RecCard({ rec }: { rec: Rec }) {
     return (
-        <div className="rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors p-3">
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 transition-colors hover:border-indigo-200 hover:bg-white">
             <div className="flex items-start gap-2.5 mb-2">
                 <div className="w-7 h-7 rounded-md flex items-center justify-center shrink-0" style={{ background: rec.iconBg }}>
                     <RecIcon icon={rec.icon} color={rec.iconColor} />
                 </div>
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2 mb-0.5">
-                        <p className="text-[12px] font-semibold text-[#e6edf3]">{rec.title}</p>
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-semibold shrink-0" style={{ background: rec.badgeBg, color: rec.badgeColor, border: `1px solid ${rec.badgeColor}40` }}>
+                        <p className="text-xs font-semibold text-slate-900">{rec.title}</p>
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold shrink-0" style={{ background: rec.badgeBg, color: rec.badgeColor, border: `1px solid ${rec.badgeColor}40` }}>
                             {rec.badge}
                         </span>
                     </div>
-                    <p className="text-[11px] text-[#8b949e] leading-snug">{rec.description}</p>
+                    <p className="text-xs leading-snug text-slate-500">{rec.description}</p>
                 </div>
             </div>
-            <div className="flex items-center justify-between gap-2 text-[10px] mb-2">
-                <span className="text-[#8b949e]">
-                    {rec.impactLabel} <span className="font-semibold ml-0.5" style={{ color: rec.impactColor }}>{rec.impactValue}</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <span>
+                    {rec.impactLabel} <span className="ml-0.5 font-semibold" style={{ color: rec.impactColor }}>{rec.impactValue}</span>
                 </span>
-                <span className="text-[#8b949e]">
-                    Confidence <span className="font-semibold text-[#e6edf3] ml-0.5">{rec.confidence}%</span>
+                <span>
+                    Confidence <span className="ml-0.5 font-semibold text-slate-900">{rec.confidence}%</span>
                 </span>
             </div>
             <Sparkline points={rec.sparkPoints} color={rec.sparkColor} />
@@ -190,25 +173,25 @@ function GaugeCard({ label, value, unit, status, statusColor, subStatus, subStat
     sparkColor: string; sparkPoints: string; hideMenu?: boolean;
 }) {
     return (
-        <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2.5 relative">
-            <div className="flex items-center justify-between gap-1 mb-1">
-                <p className="text-[10px] text-[#8b949e] font-medium truncate">{label}</p>
+        <div className="relative rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="mb-1 flex items-center justify-between gap-1">
+                <p className="truncate text-xs font-medium text-slate-500">{label}</p>
                 {!hideMenu && (
-                    <button className="text-[#6e7681] hover:text-[#e6edf3]">
+                    <button aria-label={`More options for ${label}`} className="rounded text-slate-400 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
                         <svg width="11" height="11" viewBox="0 0 16 16" fill="currentColor">
                             <circle cx="3" cy="8" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="13" cy="8" r="1.2" />
                         </svg>
                     </button>
                 )}
             </div>
-            <p className="text-[18px] font-bold text-[#e6edf3] leading-none">{value}<span className="text-[12px] text-[#6e7681] font-medium">{unit}</span></p>
+            <p className="text-lg font-bold leading-none text-slate-900">{value}<span className="text-xs font-medium text-slate-500">{unit}</span></p>
             <Sparkline points={sparkPoints} color={sparkColor} small />
             <div className="flex items-center justify-between mt-1.5">
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold" style={{ background: `${statusColor}20`, color: statusColor }}>
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold" style={{ background: `${statusColor}20`, color: statusColor }}>
                     {status}
                 </span>
                 {subStatus && (
-                    <span className="text-[9px] font-semibold" style={{ color: subStatusColor }}>
+                    <span className="text-xs font-semibold" style={{ color: subStatusColor }}>
                         {subStatus}
                     </span>
                 )}

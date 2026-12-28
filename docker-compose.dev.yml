@@ -14,6 +14,15 @@ services:
     image: redis:7-alpine
     ports: ["6379:6379"]
 
+  # Login details only (admin + team accounts). Dev credentials, local use only.
+  mongodb:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: tagent
+      MONGO_INITDB_ROOT_PASSWORD: tagent-dev-password
+    ports: ["27017:27017"]
+    volumes: [mongodb_data:/data/db]
+
   prometheus:
     image: prom/prometheus:latest
     ports: ["9090:9090"]
@@ -44,4 +53,5 @@ services:
 
 volumes:
   postgres_data:
+  mongodb_data:
   ollama_data:

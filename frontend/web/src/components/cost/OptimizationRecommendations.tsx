@@ -28,7 +28,7 @@ export function OptimizationRecommendations() {
                         savings: r.saving.startsWith("$") ? r.saving + "/mo" : "$" + r.saving + "/mo",
                         confidence: 96 - i * 2,
                         risk: "Low Risk",
-                        riskColor: "#3fb950",
+                        riskColor: "#059669",
                         badge: BADGES[i % BADGES.length],
                     }));
                     setRecs(mapped);
@@ -41,38 +41,47 @@ export function OptimizationRecommendations() {
     }, []);
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
-                <h3 className="text-[13px] font-semibold text-[#e6edf3]">Optimization Recommendations</h3>
-                <button className="text-[10px] text-[#58a6ff]">View all</button>
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 className="text-sm font-semibold text-slate-900">Optimization Recommendations</h3>
+                    <p className="mt-0.5 text-xs text-slate-500">Prioritized opportunities based on projected impact</p>
+                </div>
+                <button
+                    type="button"
+                    className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+                >
+                    View all
+                </button>
             </div>
+
             <div className="space-y-2">
                 {recs.length === 0 && (
-                    <div className="flex items-center gap-2.5 p-2 rounded-md bg-[#0d1117] border border-[#21262d]">
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-[#8b949e]" />
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[11px] font-semibold text-[#8b949e]">Loading recommendations…</p>
-                            <p className="text-[10px] text-[#6e7681]">Fetching optimization data</p>
+                    <div className="flex min-h-20 items-center gap-3 rounded-lg border border-dashed border-slate-200 bg-slate-50/70 p-3" role="status">
+                        <span className="h-8 w-8 shrink-0 rounded-full border-2 border-slate-200 border-t-indigo-500 motion-safe:animate-spin" aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-slate-700">Checking for recommendations…</p>
+                            <p className="mt-0.5 text-xs text-slate-500">Optimization data will appear here when available.</p>
                         </div>
                     </div>
                 )}
                 {recs.map((r, i) => (
-                    <div key={i} className="flex items-center gap-2.5 p-2 rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors">
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: r.riskColor, boxShadow: `0 0 3px ${r.riskColor}` }} />
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[11px] font-semibold text-[#e6edf3] truncate">{r.action}</p>
-                            <p className="text-[10px] text-[#8b949e] truncate">{r.sub}</p>
+                    <article key={i} className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3 transition-colors hover:border-indigo-200 hover:bg-indigo-50/30">
+                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.riskColor }} aria-hidden="true" />
+                        <div className="min-w-[180px] flex-1 basis-[240px]">
+                            <p className="truncate text-xs font-semibold text-slate-900">{r.action}</p>
+                            <p className="mt-0.5 truncate text-xs text-slate-500">{r.sub}</p>
                         </div>
-                        <div className="text-right shrink-0">
-                            <p className="text-[11px] font-bold text-[#3fb950] font-mono">{r.savings}</p>
-                            <p className="text-[9px] text-[#8b949e]">Potential Savings</p>
+                        <div className="min-w-[92px] shrink-0 text-left sm:text-right">
+                            <p className="font-mono text-xs font-bold text-emerald-600">{r.savings}</p>
+                            <p className="text-xs text-slate-500">Potential Savings</p>
                         </div>
-                        <span className="text-[9px] font-mono text-[#8b949e] shrink-0">{r.confidence}%</span>
-                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded shrink-0" style={{ background: `${r.riskColor}18`, color: r.riskColor }}>{r.risk}</span>
-                        <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-[#1f6feb]/15 text-[#58a6ff] shrink-0">{r.badge}</span>
-                    </div>
+                        <span className="shrink-0 font-mono text-xs font-medium text-slate-500" title="AI confidence">{r.confidence}%</span>
+                        <span className="shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold" style={{ background: `${r.riskColor}0D`, borderColor: `${r.riskColor}33`, color: r.riskColor }}>{r.risk}</span>
+                        <span className="shrink-0 rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">{r.badge}</span>
+                    </article>
                 ))}
             </div>
-        </div>
+        </section>
     );
 }

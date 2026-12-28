@@ -35,59 +35,59 @@ export function StatsRow() {
     return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <StatCard
-                color="#3fb950"
+                color="#059669"
                 glowColor="rgba(63, 185, 80, 0.18)"
                 label="Running Pods"
                 showPlus
                 value={runningPods.toLocaleString()}
                 trend={`${totalPods} total pods in cluster`}
-                hexIcon={<CubeIcon color="#3fb950" />}
+                hexIcon={<CubeIcon color="#059669" />}
                 sparkline={
                     <Sparkline
                         points="0,18 12,16 24,17 36,12 48,13 60,8 72,9 84,5 96,6 108,3 120,4 132,2 144,3 156,2 168,1 180,3"
-                        color="#3fb950"
+                        color="#059669"
                     />
                 }
             />
 
             <StatCard
-                color="#f0883e"
+                color="#d97706"
                 glowColor="rgba(240, 136, 62, 0.18)"
                 label="Pending Pods"
                 value={String(pendingPods)}
                 trend={pendingPods > 0 ? `${pendingPods} awaiting scheduling` : "All pods scheduled"}
-                hexIcon={<ClockIcon color="#f0883e" />}
+                hexIcon={<ClockIcon color="#d97706" />}
                 sparkline={
                     <Sparkline
                         points="0,16 12,15 24,13 36,14 48,11 60,10 72,8 84,9 96,7 108,5 120,6 132,4 144,5 156,3 168,4 180,2"
-                        color="#f0883e"
+                        color="#d97706"
                     />
                 }
             />
 
             <StatCard
-                color="#f85149"
+                color="#dc2626"
                 glowColor="rgba(248, 81, 73, 0.20)"
                 label="Restarting Pods"
                 value={String(restartingPods)}
                 trend={restartingPods > 0 ? `${restartingPods} pods with >3 restarts` : "No excessive restarts"}
-                hexIcon={<RefreshIcon color="#f85149" />}
+                hexIcon={<RefreshIcon color="#dc2626" />}
                 sparkline={
                     <Sparkline
                         points="0,14 10,8 20,16 30,4 40,17 50,3 60,15 70,5 80,18 90,2 100,16 110,4 120,17 130,5 140,15 150,3 160,18 170,2 180,9"
-                        color="#f85149"
+                        color="#dc2626"
                     />
                 }
             />
 
             <StatCard
-                color="#a371f7"
+                color="#7c3aed"
                 glowColor="rgba(163, 113, 247, 0.18)"
                 label="Failed Pods"
                 value={String(failedPods)}
                 trend={failedPods > 0 ? `${failedPods} pods in failed state` : "No failed pods"}
-                hexIcon={<XIcon color="#a371f7" />}
-                sparkline={<BarSparkline color="#a371f7" />}
+                hexIcon={<XIcon color="#7c3aed" />}
+                sparkline={<BarSparkline color="#7c3aed" />}
             />
 
             <HealthScoreCard score={healthScore} />
@@ -111,9 +111,9 @@ interface StatCardProps {
 function StatCard({ color, glowColor, label, showPlus, value, trend, hexIcon, sparkline }: StatCardProps) {
     return (
         <div
-            className="relative rounded-[10px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors"
+            className="relative rounded-[10px] border border-[#e2e8f0] bg-[#ffffff] overflow-hidden hover:border-[#cbd5e1] transition-colors"
             style={{
-                background: `radial-gradient(circle at 85% 30%, ${glowColor} 0%, transparent 55%), #161b22`,
+                background: `radial-gradient(circle at 85% 30%, ${glowColor} 0%, transparent 55%), #ffffff`,
             }}
         >
             <div className="px-4 pt-3.5 pb-0 flex items-start justify-between gap-3">
@@ -123,7 +123,7 @@ function StatCard({ color, glowColor, label, showPlus, value, trend, hexIcon, sp
                             className="w-1.5 h-1.5 rounded-full shrink-0 wi-live-dot"
                             style={{ background: color, boxShadow: `0 0 6px ${color}` }}
                         />
-                        <span className="text-[12px] font-semibold" style={{ color }}>{label}</span>
+                        <span className="text-xs font-semibold" style={{ color }}>{label}</span>
                         {showPlus && (
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round">
                                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -131,11 +131,11 @@ function StatCard({ color, glowColor, label, showPlus, value, trend, hexIcon, sp
                             </svg>
                         )}
                     </div>
-                    <p className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">
+                    <p className="text-[32px] font-bold text-[#0f172a] leading-none tracking-tight">
                         {value}
                     </p>
                     <p
-                        className="text-[11px] mt-1.5 font-medium"
+                        className="text-xs mt-1.5 font-medium"
                         style={{ color }}
                     >
                         {trend}
@@ -162,30 +162,30 @@ function HealthScoreCard({ score }: { score: number }) {
 
     return (
         <div
-            className="relative rounded-[10px] border border-[#21262d] bg-[#161b22] overflow-hidden hover:border-[#30363d] transition-colors"
+            className="relative rounded-[10px] border border-[#e2e8f0] bg-[#ffffff] overflow-hidden hover:border-[#cbd5e1] transition-colors"
             style={{
-                background: `radial-gradient(circle at 85% 50%, rgba(63, 185, 80, 0.15) 0%, rgba(88, 166, 255, 0.10) 30%, transparent 60%), #161b22`,
+                background: `radial-gradient(circle at 85% 50%, rgba(63, 185, 80, 0.15) 0%, rgba(88, 166, 255, 0.10) 30%, transparent 60%), #ffffff`,
             }}
         >
             <div className="px-4 py-3.5 flex items-center justify-between gap-3 h-full">
                 <div className="flex flex-col">
                     <div className="flex items-center gap-1.5 mb-2">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" strokeWidth="2">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2861d5" strokeWidth="2">
                             <circle cx="12" cy="12" r="10" />
                             <path d="M12 16v-4M12 8h.01" strokeLinecap="round" />
                         </svg>
-                        <span className="text-[12px] font-semibold text-[#58a6ff]">Overall Health Score</span>
+                        <span className="text-xs font-semibold text-[#2861d5]">Overall Health Score</span>
                     </div>
                     <div className="flex items-baseline gap-1">
-                        <span className="text-[32px] font-bold text-[#e6edf3] leading-none tracking-tight">{score}</span>
-                        <span className="text-[16px] text-[#6e7681] font-medium">/100</span>
+                        <span className="text-[32px] font-bold text-[#0f172a] leading-none tracking-tight">{score}</span>
+                        <span className="text-[16px] text-[#94a3b8] font-medium">/100</span>
                     </div>
                     <div className="mt-2">
                         <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold"
-                            style={{ background: score >= 80 ? "rgba(63,185,80,0.15)" : score >= 50 ? "rgba(240,136,62,0.15)" : "rgba(248,81,73,0.15)", color: score >= 80 ? "#3fb950" : score >= 50 ? "#f0883e" : "#f85149" }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold"
+                            style={{ background: score >= 80 ? "rgba(63,185,80,0.15)" : score >= 50 ? "rgba(240,136,62,0.15)" : "rgba(248,81,73,0.15)", color: score >= 80 ? "#059669" : score >= 50 ? "#d97706" : "#dc2626" }}
                         >
-                            <span className="w-1.5 h-1.5 rounded-full" style={{ background: score >= 80 ? "#3fb950" : score >= 50 ? "#f0883e" : "#f85149", boxShadow: `0 0 4px ${score >= 80 ? "#3fb950" : score >= 50 ? "#f0883e" : "#f85149"}` }} />
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ background: score >= 80 ? "#059669" : score >= 50 ? "#d97706" : "#dc2626", boxShadow: `0 0 4px ${score >= 80 ? "#059669" : score >= 50 ? "#d97706" : "#dc2626"}` }} />
                             {score >= 80 ? "Excellent" : score >= 50 ? "Degraded" : "Critical"}
                         </span>
                     </div>
@@ -194,8 +194,8 @@ function HealthScoreCard({ score }: { score: number }) {
                     <svg width="78" height="78" viewBox="0 0 78 78">
                         <defs>
                             <linearGradient id="health-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-                                <stop offset="0%" stopColor="#3fb950" />
-                                <stop offset="100%" stopColor="#58a6ff" />
+                                <stop offset="0%" stopColor="#059669" />
+                                <stop offset="100%" stopColor="#2861d5" />
                             </linearGradient>
                             <filter id="health-glow" x="-50%" y="-50%" width="200%" height="200%">
                                 <feGaussianBlur stdDeviation="2" result="blur" />
@@ -205,7 +205,7 @@ function HealthScoreCard({ score }: { score: number }) {
                                 </feMerge>
                             </filter>
                         </defs>
-                        <circle cx="39" cy="39" r={r} fill="none" stroke="#21262d" strokeWidth="6" />
+                        <circle cx="39" cy="39" r={r} fill="none" stroke="#e2e8f0" strokeWidth="6" />
                         <circle
                             cx="39"
                             cy="39"
@@ -220,12 +220,12 @@ function HealthScoreCard({ score }: { score: number }) {
                             filter="url(#health-glow)"
                         />
                         {/* Sparkle dots around the ring */}
-                        <circle cx="39" cy="6" r="1.2" fill="#3fb950" className="wi-sparkle" style={{ animationDelay: "0s" }} />
-                        <circle cx="72" cy="39" r="1.2" fill="#58a6ff" className="wi-sparkle" style={{ animationDelay: "0.6s" }} />
-                        <circle cx="39" cy="72" r="1.2" fill="#a371f7" className="wi-sparkle" style={{ animationDelay: "1.2s" }} />
-                        <circle cx="6" cy="39" r="1" fill="#3fb950" className="wi-sparkle" style={{ animationDelay: "1.8s" }} />
-                        <circle cx="65" cy="13" r="0.8" fill="#a371f7" className="wi-sparkle" style={{ animationDelay: "0.4s" }} />
-                        <circle cx="13" cy="65" r="0.8" fill="#58a6ff" className="wi-sparkle" style={{ animationDelay: "1.5s" }} />
+                        <circle cx="39" cy="6" r="1.2" fill="#059669" className="wi-sparkle" style={{ animationDelay: "0s" }} />
+                        <circle cx="72" cy="39" r="1.2" fill="#2861d5" className="wi-sparkle" style={{ animationDelay: "0.6s" }} />
+                        <circle cx="39" cy="72" r="1.2" fill="#7c3aed" className="wi-sparkle" style={{ animationDelay: "1.2s" }} />
+                        <circle cx="6" cy="39" r="1" fill="#059669" className="wi-sparkle" style={{ animationDelay: "1.8s" }} />
+                        <circle cx="65" cy="13" r="0.8" fill="#7c3aed" className="wi-sparkle" style={{ animationDelay: "0.4s" }} />
+                        <circle cx="13" cy="65" r="0.8" fill="#2861d5" className="wi-sparkle" style={{ animationDelay: "1.5s" }} />
                     </svg>
                 </div>
             </div>

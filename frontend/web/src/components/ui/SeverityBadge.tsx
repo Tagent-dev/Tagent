@@ -3,13 +3,13 @@
 import { cn } from "@/lib/utils";
 
 const severityStyles = {
-    critical: "bg-red-500/10 text-red-400 border-red-500/20 shadow-[0_0_8px_-2px_rgba(239,68,68,0.3)]",
-    high: "bg-orange-500/10 text-orange-400 border-orange-500/20 shadow-[0_0_8px_-2px_rgba(249,115,22,0.3)]",
-    medium: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-    low: "bg-blue-500/10 text-blue-400 border-blue-500/20",
-    warning: "bg-amber-500/10 text-amber-400 border-amber-500/20",
-    info: "bg-cyan-500/10 text-cyan-400 border-cyan-500/20",
-    success: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
+    critical: "border-red-200 bg-red-50 text-red-700",
+    high: "border-orange-200 bg-orange-50 text-orange-700",
+    medium: "border-amber-200 bg-amber-50 text-amber-700",
+    low: "border-blue-200 bg-blue-50 text-blue-700",
+    warning: "border-amber-200 bg-amber-50 text-amber-700",
+    info: "border-cyan-200 bg-cyan-50 text-cyan-700",
+    success: "border-emerald-200 bg-emerald-50 text-emerald-700",
 };
 
 interface SeverityBadgeProps {
@@ -20,10 +20,11 @@ interface SeverityBadgeProps {
 export function SeverityBadge({ severity, className }: SeverityBadgeProps) {
     return (
         <span className={cn(
-            "inline-flex items-center px-2 py-0.5 text-2xs font-semibold border rounded-md uppercase tracking-wide",
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium capitalize",
             severityStyles[severity] || severityStyles.info,
             className
         )}>
+            <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
             {severity}
         </span>
     );

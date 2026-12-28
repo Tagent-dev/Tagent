@@ -1,0 +1,32 @@
+# Ruff config for the AI Engine. Pinned rule set so CI results don't change
+# when a new Ruff release changes its defaults.
+target-version = "py313"
+line-length = 160
+
+[lint]
+select = [
+    "F",     # pyflakes: undefined names, unused imports
+    "E9",    # syntax errors
+    "I",     # import order
+    "UP",    # modern syntax for the target version
+    "B",     # likely bugs
+    "S",     # security
+    "DTZ",   # naive datetimes
+    "ASYNC", # blocking calls in async code
+    "PIE",
+    "SIM",
+]
+ignore = [
+    # The AI layer calls many external services (LLMs, cluster APIs) and must
+    # degrade to an honest "unavailable" state instead of crashing a request.
+    # Broad excepts are deliberate there; every one returns or reports an error.
+    "BLE001",
+    "S110",  # same reason: optional telemetry fetches fall through to an empty result
+    "S104",  # binding 0.0.0.0 is required inside a container
+    "S311",  # random is not used for security
+    "B904",  # FastAPI handlers already re-raise HTTPException with context where it matters
+    "SIM105",
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]

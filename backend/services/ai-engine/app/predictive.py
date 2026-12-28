@@ -19,6 +19,7 @@ All processing runs locally — no cloud ML services.
 
 import os
 import time
+
 import httpx
 
 DISCOVERY_URL = os.getenv("DISCOVERY_URL", "http://localhost:8081")
@@ -204,21 +205,20 @@ def detect_cluster_degradation() -> list[Prediction]:
     ready_nodes = [h["ready_nodes"] for h in cluster_history]
     total_nodes = [h["total_nodes"] for h in cluster_history]
 
-    if len(ready_nodes) >= 3 and total_nodes[-1] > 0:
-        if ready_nodes[-1] < total_nodes[-1]:
-            predictions.append(Prediction(
-                resource="cluster/nodes",
-                issue=f"Node availability reduced — {ready_nodes[-1]}/{total_nodes[-1]} nodes ready",
-                probability=0.8,
-                time_to_failure="now",
-                evidence=[
-                    f"Ready nodes: {ready_nodes[-1]}/{total_nodes[-1]}",
-                    "Pods may be evicted from NotReady nodes",
-                ],
-                action="Check node conditions. Investigate disk/memory pressure. Consider draining affected nodes.",
-                trend_direction="critical",
-                confidence=0.95,
-            ))
+    if len(ready_nodes) >= 3 and total_nodes[-1] > 0 and ready_nodes[-1] < total_nodes[-1]:
+        predictions.append(Prediction(
+            resource="cluster/nodes",
+            issue=f"Node availability reduced — {ready_nodes[-1]}/{total_nodes[-1]} nodes ready",
+            probability=0.8,
+            time_to_failure="now",
+            evidence=[
+                f"Ready nodes: {ready_nodes[-1]}/{total_nodes[-1]}",
+                "Pods may be evicted from NotReady nodes",
+            ],
+            action="Check node conditions. Investigate disk/memory pressure. Consider draining affected nodes.",
+            trend_direction="critical",
+            confidence=0.95,
+        ))
 
     return predictions
 

@@ -3,11 +3,14 @@
 import { useEffect, useState } from "react";
 import { getRiskScores, getPredictivePredictions, type ServiceRisk, type PredictiveResult } from "@/lib/api";
 
+type InsightTone = "success" | "warning" | "danger";
+type LoadStatus = "loading" | "ready" | "error";
+
 interface Insight {
     text: string;
     sub: string;
     confidence: number;
-    color: string;
+    tone: InsightTone;
 }
 
 interface RiskDetail {
@@ -19,50 +22,65 @@ interface RiskDetail {
     severity: string;
 }
 
+const toneStyles: Record<InsightTone, { dot: string; text: string; surface: string }> = {
+    success: { dot: "bg-emerald-500", text: "text-emerald-700", surface: "bg-emerald-50" },
+    warning: { dot: "bg-amber-500", text: "text-amber-700", surface: "bg-amber-50" },
+    danger: { dot: "bg-red-500", text: "text-red-700", surface: "bg-red-50" },
+};
+
 export function AIDeploymentInsights() {
     const [insights, setInsights] = useState<Insight[]>([]);
     const [topRisk, setTopRisk] = useState<RiskDetail | null>(null);
+    const [status, setStatus] = useState<LoadStatus>("loading");
 
     useEffect(() => {
         async function load() {
             try {
-                const [riskData, predictions] = await Promise.all([
-                    getRiskScores().catch(() => ({ services: [], total: 0, calculated_at: "" })),
-                    getPredictivePredictions().catch(() => ({ predictions: [], total: 0, model_stats: null })),
+                const [riskResult, predictionsResult] = await Promise.allSettled([
+                    getRiskScores(),
+                    getPredictivePredictions(),
                 ]);
-                const services = riskData.services || [];
-                const preds = (predictions.predictions || []) as PredictiveResult[];
 
-                // Derive insights
+                if (riskResult.status === "rejected" && predictionsResult.status === "rejected") {
+                    setInsights([]);
+                    setTopRisk(null);
+                    setStatus("error");
+                    return;
+                }
+
+                const services: ServiceRisk[] = riskResult.status === "fulfilled"
+                    ? riskResult.value.services || []
+                    : [];
+                const predictions: PredictiveResult[] = predictionsResult.status === "fulfilled"
+                    ? predictionsResult.value.predictions || []
+                    : [];
+
                 const derived: Insight[] = [];
-                const healthy = services.filter(s => s.risk_level === "low");
-                const critical = services.filter(s => s.risk_level === "critical" || s.risk_level === "high");
+                const healthy = services.filter(service => service.risk_level === "low");
+                const critical = services.filter(service => service.risk_level === "critical" || service.risk_level === "high");
 
+                // confidence 0 = no model score; the UI then shows nothing instead of a made-up %.
                 if (healthy.length > 0 && critical.length === 0) {
-                    derived.push({ text: "Deployment fleet is healthy", sub: "No critical issues detected across all namespaces", confidence: 99, color: "#3fb950" });
+                    derived.push({ text: "No high-risk deployments", sub: `${healthy.length} service${healthy.length !== 1 ? "s" : ""} scored low risk`, confidence: 0, tone: "success" });
                 }
-                for (const s of critical.slice(0, 2)) {
+                for (const service of critical.slice(0, 2)) {
                     derived.push({
-                        text: `${s.service} at risk`,
-                        sub: s.prediction || s.recommended_action,
-                        confidence: Math.round(100 - s.risk_score),
-                        color: s.risk_level === "critical" ? "#f85149" : "#f0883e",
+                        text: `${service.service} at risk (score ${Math.round(service.risk_score)})`,
+                        sub: service.prediction || service.recommended_action,
+                        confidence: 0,
+                        tone: service.risk_level === "critical" ? "danger" : "warning",
                     });
                 }
-                for (const p of preds.slice(0, 2)) {
+                for (const prediction of predictions.slice(0, 2)) {
                     derived.push({
-                        text: p.preventive_action,
-                        sub: `${p.resource}: ${p.predicted_issue}`,
-                        confidence: Math.round(p.confidence * 100),
-                        color: p.probability > 0.7 ? "#f85149" : p.probability > 0.4 ? "#f0883e" : "#3fb950",
+                        text: prediction.preventive_action,
+                        sub: `${prediction.resource}: ${prediction.predicted_issue}`,
+                        confidence: Math.round(prediction.confidence * 100),
+                        tone: prediction.probability > 0.7 ? "danger" : prediction.probability > 0.4 ? "warning" : "success",
                     });
-                }
-                if (derived.length === 0) {
-                    derived.push({ text: "All deployments stable", sub: "No issues detected", confidence: 98, color: "#3fb950" });
                 }
                 setInsights(derived.slice(0, 5));
 
-                // Top risk for Risk Analysis section
                 if (critical.length > 0) {
                     const top = critical[0];
                     setTopRisk({
@@ -70,80 +88,122 @@ export function AIDeploymentInsights() {
                         issue: top.prediction || "Elevated risk",
                         cause: top.factors?.[0]?.detail || "Unknown",
                         action: top.recommended_action,
-                        confidence: Math.round(100 - top.risk_score),
+                        // Real risk score from the AI engine (0–100), not an invented confidence.
+                        confidence: Math.round(top.risk_score),
                         severity: top.risk_level,
                     });
                 } else {
                     setTopRisk(null);
                 }
-            } catch { }
+                setStatus("ready");
+            } catch {
+                setInsights([]);
+                setTopRisk(null);
+                setStatus("error");
+            }
         }
         load();
         const interval = setInterval(load, 15000);
         return () => clearInterval(interval);
     }, []);
 
+    const criticalRisk = topRisk?.severity === "critical";
+
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
+        <section className="flex min-w-0 flex-col rounded-xl border border-border bg-white p-4 shadow-card" aria-labelledby="deployment-insights-title">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                    <h3 className="text-[13px] font-semibold text-[#e6edf3]">AI Deployment Insights</h3>
-                    <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#3fb950]/10 border border-[#3fb950]/30">
-                        <span className="w-1 h-1 rounded-full bg-[#3fb950]" style={{ boxShadow: "0 0 4px #3fb950", animation: "wi-pulse 2s infinite" }} />
-                        <span className="text-[9px] text-[#3fb950] font-semibold">Live</span>
+                    <h3 id="deployment-insights-title" className="text-xs font-semibold text-slate-900">AI Deployment Insights</h3>
+                    <div className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />
+                        <span className="text-xs font-semibold text-emerald-700">Live</span>
                     </div>
                 </div>
-                <button className="text-[10px] text-[#58a6ff] hover:text-[#79c0ff]">View all</button>
-            </div>
-            <div className="space-y-2 flex-1">
-                {insights.length === 0 && <p className="text-[10px] text-[#8b949e] text-center py-3">No data available</p>}
-                {insights.map((ins, i) => (
-                    <div key={i} className="flex items-start gap-2 p-2 rounded-md bg-[#0d1117] border border-[#21262d]">
-                        <span className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ background: ins.color, boxShadow: `0 0 4px ${ins.color}` }} />
-                        <div className="flex-1 min-w-0">
-                            <p className="text-[11px] text-[#e6edf3] leading-snug">{ins.text}</p>
-                            <p className="text-[10px] text-[#8b949e] mt-0.5">{ins.sub}</p>
-                        </div>
-                        <span className="text-[10px] text-[#8b949e] font-mono shrink-0">Confidence <span className="font-semibold" style={{ color: ins.color }}>{ins.confidence}%</span></span>
-                    </div>
-                ))}
+                <button type="button" className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                    View all
+                </button>
             </div>
 
-            {/* Risk Analysis section */}
-            {topRisk && (
-                <div className="mt-3 pt-3 border-t border-[#21262d]">
-                    <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                            <h4 className="text-[12px] font-semibold text-[#e6edf3]">Risk Analysis</h4>
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase" style={{ background: topRisk.severity === "critical" ? "rgba(248,81,73,0.15)" : "rgba(240,136,62,0.15)", color: topRisk.severity === "critical" ? "#f85149" : "#f0883e" }}>{topRisk.severity}</span>
-                        </div>
-                        <button className="text-[10px] text-[#58a6ff]">View full analysis</button>
+            <div className="flex-1 space-y-2" aria-live="polite">
+                {status === "loading" && (
+                    <div className="space-y-2" aria-label="Loading AI deployment insights">
+                        {Array.from({ length: 3 }).map((_, index) => (
+                            <div key={index} className="animate-pulse rounded-lg border border-border bg-slate-50 p-3 motion-reduce:animate-none">
+                                <div className="h-3 w-2/3 rounded bg-slate-200" />
+                                <div className="mt-2 h-2.5 w-full rounded bg-slate-100" />
+                            </div>
+                        ))}
                     </div>
-                    <div className="rounded-md bg-[#0d1117] border border-[#21262d] p-2.5">
+                )}
+                {status === "error" && (
+                    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-5 text-center" role="status">
+                        <p className="text-xs font-semibold text-slate-700">AI insights not connected yet</p>
+                        <p className="mt-1 text-xs text-slate-500">Tagent will retry automatically.</p>
+                    </div>
+                )}
+                {status === "ready" && insights.length === 0 && (
+                    <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center">
+                        <p className="text-xs font-medium text-slate-700">No deployment insights yet</p>
+                        <p className="mt-1 text-xs text-slate-500">Insights will appear when enough deployment data is available.</p>
+                    </div>
+                )}
+                {status === "ready" && insights.map((insight, index) => {
+                    const styles = toneStyles[insight.tone];
+                    return (
+                        <div key={index} className="flex flex-wrap items-start gap-2 rounded-lg border border-border bg-slate-50 p-2.5 sm:flex-nowrap">
+                            <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot}`} aria-hidden="true" />
+                            <div className="min-w-0 flex-1">
+                                <p className="text-xs leading-snug text-slate-900">{insight.text}</p>
+                                <p className="mt-0.5 text-xs text-slate-500">{insight.sub}</p>
+                            </div>
+                            {insight.confidence > 0 && (
+                                <span className="ml-3 shrink-0 font-mono text-xs text-slate-500 sm:ml-0">
+                                    Confidence <span className={`font-semibold ${styles.text}`}>{insight.confidence}%</span>
+                                </span>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+
+            {status === "ready" && topRisk && (
+                <div className="mt-4 border-t border-border pt-4">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <h4 className="text-xs font-semibold text-slate-900">Risk Analysis</h4>
+                            <span className={`rounded-full border px-2 py-0.5 text-xs font-bold uppercase ${criticalRisk ? "border-red-200 bg-red-50 text-red-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+                                {topRisk.severity}
+                            </span>
+                        </div>
+                        <button type="button" className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                            View full analysis
+                        </button>
+                    </div>
+                    <div className="rounded-lg border border-border bg-slate-50 p-3">
                         <div className="flex items-start justify-between gap-3">
-                            <div>
-                                <p className="text-[10px] text-[#8b949e]">Deployment</p>
-                                <p className="text-[12px] font-semibold text-[#e6edf3]">{topRisk.deployment}</p>
-                                <p className="text-[10px] text-[#8b949e] mt-1">Issue</p>
-                                <p className="text-[11px] text-[#f85149] font-medium">{topRisk.issue}</p>
-                                <p className="text-[10px] text-[#8b949e] mt-1">Likely Cause</p>
-                                <p className="text-[11px] text-[#e6edf3]">{topRisk.cause}</p>
+                            <div className="min-w-0">
+                                <p className="text-xs text-slate-500">Deployment</p>
+                                <p className="break-words text-xs font-semibold text-slate-900">{topRisk.deployment}</p>
+                                <p className="mt-2 text-xs text-slate-500">Issue</p>
+                                <p className={`text-xs font-medium ${criticalRisk ? "text-red-700" : "text-amber-700"}`}>{topRisk.issue}</p>
+                                <p className="mt-2 text-xs text-slate-500">Likely Cause</p>
+                                <p className="text-xs text-slate-700">{topRisk.cause}</p>
                             </div>
-                            <div className="text-right shrink-0">
-                                <p className="text-[9px] text-[#8b949e]">Confidence</p>
-                                <p className="text-[18px] font-bold text-[#3fb950] font-mono">{topRisk.confidence}%</p>
+                            <div className="shrink-0 text-right">
+                                <p className="text-xs text-slate-500">Risk score</p>
+                                <p className={`font-mono text-lg font-bold ${criticalRisk ? "text-red-700" : "text-amber-700"}`}>{topRisk.confidence}<span className="text-xs font-normal text-slate-500">/100</span></p>
                             </div>
                         </div>
-                        <div className="mt-2">
-                            <p className="text-[10px] text-[#8b949e]">Suggested Action</p>
-                            <p className="text-[10.5px] text-[#e6edf3]">{topRisk.action}</p>
+                        <div className="mt-3 rounded-md border border-blue-100 bg-blue-50 p-2.5">
+                            <p className="text-xs font-medium text-blue-700">Suggested Action</p>
+                            <p className="mt-0.5 text-xs text-slate-700">{topRisk.action}</p>
                         </div>
-                        <button className="mt-2 w-full py-1.5 rounded-md text-[11px] font-semibold text-white" style={{ background: "linear-gradient(135deg, #1f6feb, #7c3aed)", boxShadow: "0 0 8px rgba(124,58,237,0.3)" }}>
+                        <button type="button" className="mt-3 w-full rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
                             View Remediation Steps
                         </button>
                     </div>
                 </div>
             )}
-        </div>
+        </section>
     );
 }

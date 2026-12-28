@@ -32,8 +32,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /app
 COPY backend/services/ai-engine/ .
 
-# Create plugin directory (writable by app)
-RUN mkdir -p /data/plugins && chown tagent:tagent /data/plugins
+# Create writable data directories
+RUN mkdir -p /data/plugins /data/model-settings && chown -R tagent:tagent /data
 
 # Security: drop to non-root user
 USER tagent:tagent
@@ -44,4 +44,4 @@ EXPOSE 8083
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8083/health')" || exit 1
 
-ENTRYPOINT ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8083", "--workers", "2"]
+ENTRYPOINT ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8083", "--workers", "1"]

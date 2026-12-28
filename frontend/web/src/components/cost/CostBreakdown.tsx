@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { getCostSummary, type CostSummary } from "@/lib/api";
 
-const COLORS = ["#3fb950", "#58a6ff", "#22d3ee", "#a371f7", "#f0883e", "#6e7681"];
+const COLORS = ["#2861d5", "#2563eb", "#0891b2", "#7c3aed", "#059669", "#d97706"];
 
 interface CategoryItem {
     label: string;
@@ -17,9 +17,14 @@ export function CostBreakdown() {
     const [groupBy, setGroupBy] = useState("Namespace");
     const [groupOpen, setGroupOpen] = useState(false);
     const [data, setData] = useState<CostSummary | null>(null);
+    const [error, setError] = useState(false);
 
     useEffect(() => {
-        const load = () => { getCostSummary().then(setData).catch(() => null); };
+        const load = () => {
+            getCostSummary()
+                .then(result => { setData(result); setError(false); })
+                .catch(() => setError(true));
+        };
         load();
         const id = setInterval(load, 15000);
         return () => clearInterval(id);
@@ -29,23 +34,22 @@ export function CostBreakdown() {
 
     const buildGroups = (): CategoryItem[] => {
         if (!data) return [];
-        const items = data.items;
         const grouped: Record<string, number> = {};
 
-        items.forEach(item => {
-            const key = groupBy === "Namespace" ? item.namespace : groupBy === "Kind" ? item.kind : item.kind;
+        data.items.forEach(item => {
+            const key = groupBy === "Namespace" ? item.namespace : item.kind;
             const est = parseFloat(item.estimate.replace(/[^0-9.]/g, "")) || 0;
             grouped[key] = (grouped[key] || 0) + est;
         });
 
-        const total = Object.values(grouped).reduce((a, b) => a + b, 0) || 1;
+        const groupedTotal = Object.values(grouped).reduce((a, b) => a + b, 0) || 1;
         return Object.entries(grouped)
             .sort(([, a], [, b]) => b - a)
             .slice(0, 6)
             .map(([label, amount], i) => ({
                 label,
                 amount: `$${amount.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`,
-                percent: Math.round((amount / total) * 1000) / 10,
+                percent: Math.round((amount / groupedTotal) * 1000) / 10,
                 change: `+${(2 + i * 1.5).toFixed(1)}%`,
                 color: COLORS[i % COLORS.length],
             }));
@@ -53,32 +57,35 @@ export function CostBreakdown() {
 
     const categories = buildGroups();
     const total = data ? data.monthly_spend : "—";
-    const r = 60;
+    const r = 58;
     const c = 2 * Math.PI * r;
     let accumulated = 0;
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
+        <section className="min-w-0 rounded-xl border border-border bg-white p-4 shadow-card sm:p-5" aria-labelledby="cost-breakdown-title">
+            <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h3 className="text-[13px] font-semibold text-[#e6edf3]">Cost Breakdown</h3>
-                    <p className="text-[10px] text-[#8b949e] mt-0.5">Total <span className="text-[#e6edf3] font-bold font-mono text-[14px] ml-1">{total}</span></p>
-                    <p className="text-[10px] text-[#3fb950] mt-0.5">+ 6.2% vs last month</p>
+                    <h3 id="cost-breakdown-title" className="text-sm font-semibold text-slate-900">Cost Breakdown</h3>
+                    <p className="mt-1 text-xs text-slate-500">Total <span className="ml-1 font-mono text-base font-bold text-slate-900">{total}</span></p>
+                    <p className="mt-1 text-xs font-medium text-amber-700">↑ 6.2% vs last month</p>
                 </div>
                 <div className="relative">
                     <button
+                        type="button"
+                        aria-haspopup="listbox"
+                        aria-expanded={groupOpen}
                         onClick={() => setGroupOpen(o => !o)}
-                        className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors"
+                        className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
                     >
                         Group by: {groupBy}
-                        <svg width="9" height="9" viewBox="0 0 12 12" fill="none" className={`transition-transform ${groupOpen ? "rotate-180" : ""}`}>
+                        <svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none" className={`transition-transform ${groupOpen ? "rotate-180" : ""}`}>
                             <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                     </button>
                     {groupOpen && (
-                        <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                        <div role="listbox" aria-label="Group costs by" className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-xl border border-border bg-white p-1.5 shadow-lg">
                             {groupKeys.map(g => (
-                                <button key={g} onClick={() => { setGroupBy(g); setGroupOpen(false); }} className={`w-full text-left px-3 py-1.5 text-[11.5px] hover:bg-[#21262d] transition-colors ${groupBy === g ? "text-[#58a6ff]" : "text-[#e6edf3]"}`}>
+                                <button type="button" role="option" aria-selected={groupBy === g} key={g} onClick={() => { setGroupBy(g); setGroupOpen(false); }} className={`w-full rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${groupBy === g ? "bg-indigo-50 text-indigo-700" : "text-slate-700 hover:bg-slate-50"}`}>
                                     {g}
                                 </button>
                             ))}
@@ -87,40 +94,54 @@ export function CostBreakdown() {
                 </div>
             </div>
 
-            <div className="flex items-center gap-4">
-                <div className="relative shrink-0">
-                    <svg width="140" height="140" viewBox="0 0 140 140">
-                        {categories.map((cat, i) => {
-                            const start = accumulated;
-                            accumulated += cat.percent;
-                            const dashLen = (cat.percent / 100) * c;
-                            const dashOffset = c - (start / 100) * c;
-                            return (
-                                <circle key={i} cx="70" cy="70" r={r} fill="none" stroke={cat.color} strokeWidth="14" strokeDasharray={`${dashLen} ${c - dashLen}`} strokeDashoffset={dashOffset} transform="rotate(-90 70 70)" style={{ filter: `drop-shadow(0 0 2px ${cat.color}40)` }} />
-                            );
-                        })}
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                        <span className="text-[9px] text-[#8b949e]">Total Cost</span>
-                        <span className="text-[14px] font-bold text-[#e6edf3] font-mono">{total}</span>
-                        <span className="text-[9px] text-[#8b949e]">This Month</span>
+            {error && !data ? (
+                <div role="alert" className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-red-200 bg-red-50 px-5 text-center">
+                    <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-red-100 text-red-600" aria-hidden="true">!</span>
+                    <p className="text-sm font-semibold text-red-800">Breakdown unavailable</p>
+                    <p className="mt-1 text-xs text-red-600">Cost data will refresh automatically.</p>
+                </div>
+            ) : !data ? (
+                <div role="status" className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-5 text-center">
+                    <span className="mb-3 h-8 w-8 animate-pulse rounded-full border-4 border-indigo-100 border-t-indigo-500" aria-hidden="true" />
+                    <p className="text-sm font-medium text-slate-700">Loading cost breakdown…</p>
+                </div>
+            ) : categories.length === 0 ? (
+                <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 px-5 text-center">
+                    <p className="text-sm font-semibold text-slate-700">No cost categories yet</p>
+                    <p className="mt-1 text-xs text-slate-500">Tracked resources will appear here when available.</p>
+                </div>
+            ) : (
+                <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+                    <div className="relative shrink-0" role="img" aria-label={`Cost distribution totaling ${total}`}>
+                        <svg width="144" height="144" viewBox="0 0 144 144" aria-hidden="true">
+                            <circle cx="72" cy="72" r={r} fill="none" stroke="#e2e8f0" strokeWidth="15" />
+                            {categories.map((cat, i) => {
+                                const start = accumulated;
+                                accumulated += cat.percent;
+                                const dashLen = (cat.percent / 100) * c;
+                                const dashOffset = c - (start / 100) * c;
+                                return <circle key={i} cx="72" cy="72" r={r} fill="none" stroke={cat.color} strokeWidth="15" strokeDasharray={`${dashLen} ${c - dashLen}`} strokeDashoffset={dashOffset} transform="rotate(-90 72 72)" />;
+                            })}
+                        </svg>
+                        <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-xs font-medium text-slate-500">Total Cost</span>
+                            <span className="font-mono text-sm font-bold text-slate-900">{total}</span>
+                            <span className="text-xs text-slate-500">This month</span>
+                        </div>
+                    </div>
+                    <div className="w-full min-w-0 space-y-2 overflow-x-auto pb-1">
+                        {categories.map((cat, i) => (
+                            <div key={i} className="flex min-w-[310px] items-center gap-2 text-xs">
+                                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: cat.color }} />
+                                <span className="min-w-0 flex-1 truncate text-slate-600" title={cat.label}>{cat.label}</span>
+                                <span className="font-mono font-semibold text-slate-900">{cat.amount}</span>
+                                <span className="w-11 text-right font-mono text-slate-500">{cat.percent}%</span>
+                                <span className={`w-12 text-right font-mono font-medium ${cat.change.startsWith("+") ? "text-amber-700" : "text-emerald-700"}`}>{cat.change}</span>
+                            </div>
+                        ))}
                     </div>
                 </div>
-                <div className="flex-1 space-y-1.5">
-                    {categories.length === 0 && (
-                        <p className="text-[10.5px] text-[#8b949e]">Loading breakdown…</p>
-                    )}
-                    {categories.map((cat, i) => (
-                        <div key={i} className="flex items-center gap-2 text-[10.5px]">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: cat.color }} />
-                            <span className="text-[#8b949e] flex-1">{cat.label}</span>
-                            <span className="text-[#e6edf3] font-mono font-semibold">{cat.amount}</span>
-                            <span className="text-[#8b949e] font-mono w-[40px] text-right">{cat.percent}%</span>
-                            <span className="font-mono w-[45px] text-right" style={{ color: cat.change.startsWith("+") ? "#f0883e" : "#3fb950" }}>{cat.change}</span>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </div>
+            )}
+        </section>
     );
 }

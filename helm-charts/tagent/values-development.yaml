@@ -12,7 +12,7 @@ web:
 # Smaller Ollama footprint for local dev clusters
 ollama:
   enabled: true
-  model: "llama3.1:8b"
+  model: "llama3.2:1b"
   persistence:
     enabled: false
     size: 10Gi

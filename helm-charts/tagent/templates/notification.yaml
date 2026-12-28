@@ -16,6 +16,7 @@ spec:
       labels:
         {{- include "tagent.selectorLabels" (dict "Release" .Release "component" "notification") | nindent 8 }}
     spec:
+      serviceAccountName: {{ .Release.Name }}-notification
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -29,6 +30,14 @@ spec:
         env:
         - name: PORT
           value: "8085"
+        - name: INTEGRATION_SECRET_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: NOTIFICATION_WORKFLOW_CONFIGMAP
+          value: "{{ .Release.Name }}-notification-workflow"
+        - name: ALLOW_INSECURE_INTEGRATION_URLS
+          value: {{ .Values.notification.allowInsecureIntegrationUrls | default false | quote }}
         - name: SLACK_WEBHOOK_URL
           valueFrom:
             secretKeyRef:
@@ -69,6 +78,22 @@ spec:
           value: {{ .Values.escalation.autoFixDelayMin | default "10" | quote }}
         - name: ESCALATION_MIN_SEVERITY
           value: {{ .Values.escalation.minSeverity | default "high" | quote }}
+        - name: ESCALATION_QUIET_START
+          value: {{ .Values.escalation.quietStart | default "22:00" | quote }}
+        - name: ESCALATION_QUIET_END
+          value: {{ .Values.escalation.quietEnd | default "06:00" | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
         resources:
           {{- toYaml .Values.notification.resources | nindent 12 }}
         securityContext:

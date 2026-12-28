@@ -57,6 +57,56 @@ notification:
     repository: yaswanth111/tagent-notification
     tag: "latest"
     pullPolicy: Always
+  # Keep false in production. It exists only for local provider test servers.
+  allowInsecureIntegrationUrls: false
+  smtpFrom: ""
+  smtpTo: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
+# Documentation service: stores incident reports and renders them as PDF.
+documentation:
+  enabled: true
+  image:
+    repository: yaswanth111/tagent-documentation
+    tag: "latest"
+    pullPolicy: Always
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
+# Cloud account connector. AWS uses an assumed IAM role (no access keys).
+cloud:
+  enabled: true
+  image:
+    repository: yaswanth111/tagent-cloud
+    tag: "latest"
+    pullPolicy: Always
+  aws:
+    # IAM role for this pod via EKS IRSA, e.g. arn:aws:iam::111111111111:role/tagent-pod.
+    # Empty = AWS connect is shown as unavailable in the UI.
+    principalArn: ""
+    # HTTPS S3 URL of the published connector template. When set, "Connect AWS account"
+    # opens the CloudFormation console with everything filled in (one click). Empty =
+    # the UI offers the template as a download instead.
+    connectorTemplateUrl: ""
+    # Optional: a role in the cluster's own AWS account for "same account" mode
+    # (no connector stack). Must trust principalArn.
+    selfRoleArn: ""
+  azure:
+    # AKS workload identity for the AI Engine (no keys). Create a user-assigned
+    # managed identity, federate it to ServiceAccount <release>-ai-engine, and put
+    # its client ID here. Empty = Azure OpenAI is unavailable in the UI.
+    clientId: ""
+    # Optional HTTPS URL of the published foundry-access ARM template. When set,
+    # "Connect Azure" opens the Azure portal with it ready to deploy.
+    templateUrl: ""
+  gcp:
+    # GKE Workload Identity: Google service account the cloud service acts as
+    # (e.g. tagent@my-project.iam.gserviceaccount.com). Empty = the node's
+    # service account is used, which Tagent reports as less secure.
+    serviceAccount: ""
   resources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { cpu: 200m, memory: 128Mi }
@@ -74,15 +124,16 @@ web:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { cpu: 500m, memory: 512Mi }
 
-# ===== LOCAL LLM (no cloud APIs) =====
+# ===== LOCAL LLM (default; cloud providers require explicit BYOK) =====
 
 ollama:
   enabled: true
   image:
     repository: ollama/ollama
-    tag: latest
+    tag: "0.40.24"
     pullPolicy: IfNotPresent
-  model: "llama3.1:8b"
+  endpoint: "http://host.docker.internal:11434" # used only when enabled=false
+  model: "llama3.2:1b"
   embeddingModel: "nomic-embed-text"
   persistence:
     enabled: true
@@ -91,6 +142,42 @@ ollama:
   resources:
     requests: { cpu: "1", memory: 6Gi }
     limits: { cpu: "4", memory: 12Gi }
+  # GPU scheduling. Needs the NVIDIA device plugin (or GPU Operator) on the cluster.
+  gpu:
+    enabled: false
+    count: 1
+    resource: nvidia.com/gpu
+  nodeSelector: {}
+  tolerations: []
+
+# ===== vLLM (optional GPU runtime, OpenAI-compatible; also fits OpenShift AI / KServe) =====
+# Set enabled=true to deploy vLLM in the cluster, or set endpoint to an existing
+# OpenShift AI / KServe inference endpoint and leave enabled=false.
+
+vllm:
+  enabled: false
+  endpoint: "" # existing in-cluster endpoint, e.g. http://my-model-predictor.models.svc:8080
+  image:
+    repository: vllm/vllm-openai
+    tag: "v0.35.0"
+    pullPolicy: IfNotPresent
+  model: "Qwen/Qwen2.5-7B-Instruct"
+  gpu:
+    count: 1
+    resource: nvidia.com/gpu
+  extraArgs: ["--max-model-len", "8192"]
+  nodeSelector: {}
+  tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+  persistence:
+    enabled: true
+    size: 50Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: "2", memory: 16Gi }
+    limits: { cpu: "8", memory: 32Gi }
 
 # ===== NIGHT GUARDIAN =====
 
@@ -111,10 +198,12 @@ escalation:
 # ===== SECRETS =====
 
 secrets:
-  databaseUrl: "postgresql://tagent:tagent123@tagent-postgres:5432/tagent?sslmode=disable"
+  databaseUrl: "" # empty = in-chart Postgres with a generated password; set only for an external database
   redisUrl: "redis://tagent-redis:6379"
   kafkaBrokers: "tagent-kafka:9092"
-  slackWebhookUrl: ""
+  jwtSecret: "" # empty = generated once (48 chars) and kept across upgrades
+  mongodbUri: "" # empty = in-chart MongoDB; set to use an external MongoDB / Atlas
+  slackWebhookUrl: "" # prefer configuring integrations in the UI (stored as Secrets)
   smtpHost: ""
   smtpUser: ""
   smtpPassword: ""
@@ -131,10 +220,30 @@ kafka:
 
 postgres:
   enabled: true
-  password: "tagent123"
+  password: "" # empty = generated once and kept across upgrades
   persistence:
     enabled: false
     size: 5Gi
+
+# ===== MONGODB (login details only: admin + team accounts, audit log) =====
+
+mongodb:
+  enabled: true
+  image: "mongo:7"
+  username: "tagent"
+  password: "" # empty = generated once and kept across upgrades
+  database: "tagent"
+  persistence:
+    enabled: true # keep accounts across pod restarts
+    size: 2Gi
+
+# ===== AUTH =====
+
+auth:
+  sessionTTL: "12h"
+  # true = every /api/v1 route requires a signed-in session.
+  # Keep false until all clients (CLI, integrations) send tokens.
+  enforce: false
 
 # ===== PROMETHEUS =====
 
@@ -159,6 +268,10 @@ ingress:
 
 rbac:
   create: true
+  # Opt-in. Lets Tagent LIST Secret names/types and Helm release labels so the Secrets and
+  # Helm pages work. Secret values are never read. Leave off unless you want those pages.
+  secrets:
+    enabled: false
 
 # ===== IMAGE PULL SECRETS (not needed for Docker Hub public images) =====
 

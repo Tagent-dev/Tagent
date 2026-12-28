@@ -8,16 +8,17 @@ Endpoints:
 - POST /reports/generate-all → generate reports for all resolved incidents
 """
 
+import os
+
+import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from app.providers import OllamaProvider
+
 from app import reports as report_engine
-import os
-import httpx
+from app.provider_router import provider
 
 router = APIRouter()
-provider = OllamaProvider()
 
 MONITORING_URL = os.getenv("MONITORING_URL", "http://localhost:8082")
 

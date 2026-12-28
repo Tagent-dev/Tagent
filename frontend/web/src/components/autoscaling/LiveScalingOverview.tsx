@@ -49,9 +49,9 @@ export function LiveScalingOverview() {
                         const isIdle = hpa.current <= hpa.min;
                         const category = isScalingUp ? "scaling-up" : isScalingDown ? "scaling-down" : isIdle ? "idle" : "stable";
                         const status = isScalingUp ? "Scaling Up" : isScalingDown ? "Scaling Down" : isIdle ? "Idle" : "Stable";
-                        const statusColor = isScalingUp ? "#3fb950" : isScalingDown ? "#22d3ee" : isIdle ? "#6e7681" : "#58a6ff";
+                        const statusColor = isScalingUp ? "#059669" : isScalingDown ? "#0284c7" : isIdle ? "#64748b" : "#2563eb";
                         const trend = isScalingUp ? "↗ Increasing" : isScalingDown ? "↘ Decreasing" : isIdle ? "→ Idle" : "→ Stable";
-                        const trendColor = isScalingUp ? "#3fb950" : isScalingDown ? "#22d3ee" : isIdle ? "#6e7681" : "#58a6ff";
+                        const trendColor = isScalingUp ? "#059669" : isScalingDown ? "#0284c7" : isIdle ? "#64748b" : "#2563eb";
                         const cpuPercent = metrics?.cluster_cpu_percent || 0;
                         const memPercent = metrics?.cluster_memory_percent || 0;
 
@@ -63,8 +63,9 @@ export function LiveScalingOverview() {
                             current: hpa.current,
                             recommended: hpa.desired,
                             minMax: `${hpa.min} / ${hpa.max}`,
-                            cpu: Math.round(cpuPercent * (0.7 + Math.random() * 0.6)),
-                            memory: Math.round(memPercent * (0.7 + Math.random() * 0.6)),
+                            // Per-HPA usage isn't exposed yet; show the real cluster-wide value.
+                            cpu: Math.round(cpuPercent),
+                            memory: Math.round(memPercent),
                             trend,
                             trendColor,
                             hpa: hpa.status || "Healthy",
@@ -95,26 +96,26 @@ export function LiveScalingOverview() {
     }));
 
     return (
-        <div className="rounded-[12px] border border-[#21262d] bg-[#161b22] p-3.5">
-            <div className="flex items-center justify-between mb-3">
+        <section className="rounded-xl border border-border bg-white p-4 shadow-card sm:p-5">
+            <div className="mb-4 flex flex-col gap-3">
                 <div>
-                    <h3 className="text-[14px] font-semibold text-[#e6edf3]">Live Scaling Overview</h3>
-                    <p className="text-[10px] text-[#8b949e] mt-0.5">Real-time status of all autoscaled workloads</p>
+                    <h3 className="text-sm font-semibold text-slate-900">Live Scaling Overview</h3>
+                    <p className="mt-1 text-xs text-slate-500">Real-time status of all autoscaled workloads</p>
                 </div>
-                <div className="flex items-center gap-2 text-[10px]">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                     {/* All Workloads dropdown */}
                     <div className="relative">
                         <button
                             onClick={() => setWfOpen(o => !o)}
-                            className="flex items-center gap-1 h-7 px-2.5 rounded-md bg-[#0d1117] border border-[#30363d] text-[11px] text-[#8b949e] hover:text-[#e6edf3] hover:border-[#484f58] transition-colors"
+                            className="flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
                         >
                             {workloadFilter === "all" ? "All Workloads" : workloadFilter}
                             <svg width="9" height="9" viewBox="0 0 12 12" fill="none" className={`transition-transform ${wfOpen ? "rotate-180" : ""}`}><path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                         </button>
                         {wfOpen && (
-                            <div className="absolute top-full mt-1 right-0 z-30 w-44 rounded-md bg-[#161b22] border border-[#30363d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] py-1">
+                            <div className="absolute left-0 top-full z-30 mt-1 w-52 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white py-1 shadow-lg sm:left-auto sm:right-0">
                                 {workloadOptions.map(o => (
-                                    <button key={o} onClick={() => { setWorkloadFilter(o); setWfOpen(false); }} className={`w-full text-left px-3 py-1.5 text-[11.5px] hover:bg-[#21262d] ${workloadFilter === o ? "text-[#58a6ff]" : "text-[#e6edf3]"}`}>
+                                    <button key={o} onClick={() => { setWorkloadFilter(o); setWfOpen(false); }} className={`w-full px-3 py-2 text-left text-xs transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ${workloadFilter === o ? "bg-indigo-50 text-indigo-700" : "text-slate-700"}`}>
                                         {o === "all" ? "All Workloads" : o}
                                     </button>
                                 ))}
@@ -124,7 +125,8 @@ export function LiveScalingOverview() {
                     {/* List view */}
                     <button
                         onClick={() => setView("list")}
-                        className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${view === "list" ? "bg-[#1f6feb]/20 border border-[#1f6feb]/50 text-[#58a6ff]" : "bg-[#0d1117] border border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]"}`}
+                        aria-label="Show list view"
+                        className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${view === "list" ? "border-indigo-200 bg-indigo-50 text-indigo-600" : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900"}`}
                     >
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                             <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
@@ -134,7 +136,8 @@ export function LiveScalingOverview() {
                     {/* Grid view */}
                     <button
                         onClick={() => setView("grid")}
-                        className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors ${view === "grid" ? "bg-[#1f6feb]/20 border border-[#1f6feb]/50 text-[#58a6ff]" : "bg-[#0d1117] border border-[#30363d] text-[#8b949e] hover:text-[#e6edf3]"}`}
+                        aria-label="Show grid view"
+                        className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2 ${view === "grid" ? "border-indigo-200 bg-indigo-50 text-indigo-600" : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900"}`}
                     >
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="3" y="3" width="4" height="4" rx="1" /><rect x="10" y="3" width="4" height="4" rx="1" /><rect x="17" y="3" width="4" height="4" rx="1" />
@@ -147,7 +150,7 @@ export function LiveScalingOverview() {
                         <button
                             key={f.key}
                             onClick={() => setFilter(f.key)}
-                            className={`px-2 py-0.5 rounded transition-colors ${filter === f.key ? "bg-[#1f6feb]/20 text-[#58a6ff] font-semibold" : "text-[#8b949e] hover:text-[#e6edf3]"}`}
+                            className={`rounded-md px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 ${filter === f.key ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}
                         >
                             {f.label} ({f.count})
                         </button>
@@ -157,9 +160,9 @@ export function LiveScalingOverview() {
 
             {/* Empty state */}
             {filtered.length === 0 && (
-                <div className="py-8 text-center">
-                    <p className="text-[12px] text-[#8b949e]">No workloads match the current filter.</p>
-                    <button onClick={() => { setFilter("all"); setWorkloadFilter("all"); }} className="mt-2 text-[11px] text-[#58a6ff]">Clear filters</button>
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 py-10 text-center">
+                    <p className="text-xs font-medium text-slate-700">No workloads match the current filter.</p>
+                    <button onClick={() => { setFilter("all"); setWorkloadFilter("all"); }} className="mt-2 rounded-md px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">Clear filters</button>
                 </div>
             )}
 
@@ -167,7 +170,7 @@ export function LiveScalingOverview() {
             {filtered.length > 0 && view === "grid" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
                     {filtered.map((w, i) => (
-                        <div key={i} className="rounded-lg bg-[#0d1117] border border-[#21262d] p-3 hover:border-[#30363d] transition-colors">
+                        <div key={i} className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 transition-[border-color,box-shadow] hover:border-slate-300 hover:shadow-sm">
                             {/* Header: icon + name + status badge */}
                             <div className="flex items-center justify-between mb-2.5">
                                 <div className="flex items-center gap-2">
@@ -182,11 +185,11 @@ export function LiveScalingOverview() {
                                         </svg>
                                     </div>
                                     <div>
-                                        <p className="text-[12px] font-semibold text-[#e6edf3]">{w.name}</p>
-                                        <p className="text-[9.5px] text-[#8b949e] font-mono">{w.sub}</p>
+                                        <p className="text-xs font-semibold text-slate-900">{w.name}</p>
+                                        <p className="font-mono text-xs text-slate-500">{w.sub}</p>
                                     </div>
                                 </div>
-                                <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded" style={{ background: `${w.statusColor}18`, color: w.statusColor }}>{w.status}</span>
+                                <span className="text-xs font-semibold px-1.5 py-0.5 rounded" style={{ background: `${w.statusColor}18`, color: w.statusColor }}>{w.status}</span>
                             </div>
 
                             {/* Current + Recommended with bar charts */}
@@ -195,25 +198,25 @@ export function LiveScalingOverview() {
                                     {/* Current donut */}
                                     <div className="relative">
                                         <svg width="40" height="40" viewBox="0 0 40 40">
-                                            <circle cx="20" cy="20" r="16" fill="none" stroke="#21262d" strokeWidth="3" />
+                                            <circle cx="20" cy="20" r="16" fill="none" stroke="#e2e8f0" strokeWidth="3" />
                                             <circle cx="20" cy="20" r="16" fill="none" stroke={w.statusColor} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 16 * (w.current / w.recommended)} ${2 * Math.PI * 16}`} transform="rotate(-90 20 20)" style={{ filter: `drop-shadow(0 0 3px ${w.statusColor})` }} />
                                         </svg>
                                         <div className="absolute inset-0 flex items-center justify-center">
-                                            <span className="text-[12px] font-bold text-[#e6edf3] font-mono">{w.current}</span>
+                                            <span className="font-mono text-xs font-bold text-slate-900">{w.current}</span>
                                         </div>
                                     </div>
                                     <div>
-                                        <p className="text-[8.5px] text-[#6e7681]">Current</p>
+                                        <p className="text-xs text-slate-500">Current</p>
                                     </div>
                                 </div>
                                 <div>
-                                    <p className="text-[18px] font-bold text-[#3fb950] font-mono leading-none">{w.recommended}</p>
-                                    <p className="text-[8.5px] text-[#6e7681]">Recommended</p>
+                                    <p className="font-mono text-lg font-bold leading-none text-emerald-600">{w.recommended}</p>
+                                    <p className="text-xs text-slate-500">Recommended</p>
                                 </div>
                                 {/* Mini bar chart */}
                                 <svg width="60" height="28" viewBox="0 0 60 24" className="shrink-0">
                                     {[4, 8, 6, 10, 7, 12, 9, 14, 11, 16].map((h, j) => (
-                                        <rect key={j} x={j * 6} y={24 - h} width="4" height={h} rx="0.5" fill={j < 6 ? w.statusColor : "#3fb950"} opacity={0.5 + (h / 16) * 0.5} />
+                                        <rect key={j} x={j * 6} y={24 - h} width="4" height={h} rx="0.5" fill={j < 6 ? w.statusColor : "#059669"} opacity={0.5 + (h / 16) * 0.5} />
                                     ))}
                                 </svg>
                             </div>
@@ -221,41 +224,41 @@ export function LiveScalingOverview() {
                             {/* Min/Max + CPU + Memory row */}
                             <div className="grid grid-cols-3 gap-2 mb-2 text-center">
                                 <div>
-                                    <p className="text-[8.5px] text-[#6e7681]">Min / Max</p>
-                                    <p className="text-[11px] font-bold text-[#e6edf3] font-mono">{w.minMax}</p>
+                                    <p className="text-xs text-slate-500">Min / Max</p>
+                                    <p className="font-mono text-xs font-bold text-slate-900">{w.minMax}</p>
                                 </div>
                                 <div>
-                                    <p className="text-[8.5px] text-[#6e7681]">CPU</p>
-                                    <p className="text-[11px] font-bold font-mono" style={{ color: w.cpu > 80 ? "#f85149" : w.cpu > 60 ? "#f0883e" : "#e6edf3" }}>{w.cpu}%</p>
+                                    <p className="text-xs text-slate-500">CPU</p>
+                                    <p className="font-mono text-xs font-bold" style={{ color: w.cpu > 80 ? "#dc2626" : w.cpu > 60 ? "#d97706" : "#0f172a" }}>{w.cpu}%</p>
                                     {/* Mini CPU donut */}
                                     <svg width="20" height="20" viewBox="0 0 20 20" className="mx-auto mt-0.5">
-                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#21262d" strokeWidth="2" />
-                                        <circle cx="10" cy="10" r="7" fill="none" stroke={w.cpu > 80 ? "#f85149" : w.cpu > 60 ? "#f0883e" : "#3fb950"} strokeWidth="2" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 7 * (w.cpu / 100)} ${2 * Math.PI * 7}`} transform="rotate(-90 10 10)" />
+                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#e2e8f0" strokeWidth="2" />
+                                        <circle cx="10" cy="10" r="7" fill="none" stroke={w.cpu > 80 ? "#dc2626" : w.cpu > 60 ? "#d97706" : "#059669"} strokeWidth="2" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 7 * (w.cpu / 100)} ${2 * Math.PI * 7}`} transform="rotate(-90 10 10)" />
                                     </svg>
                                 </div>
                                 <div>
-                                    <p className="text-[8.5px] text-[#6e7681]">Memory</p>
-                                    <p className="text-[11px] font-bold text-[#e6edf3] font-mono">{w.memory}%</p>
+                                    <p className="text-xs text-slate-500">Memory</p>
+                                    <p className="font-mono text-xs font-bold text-slate-900">{w.memory}%</p>
                                     <svg width="20" height="20" viewBox="0 0 20 20" className="mx-auto mt-0.5">
-                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#21262d" strokeWidth="2" />
-                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#a371f7" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 7 * (w.memory / 100)} ${2 * Math.PI * 7}`} transform="rotate(-90 10 10)" />
+                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#e2e8f0" strokeWidth="2" />
+                                        <circle cx="10" cy="10" r="7" fill="none" stroke="#2861d5" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${2 * Math.PI * 7 * (w.memory / 100)} ${2 * Math.PI * 7}`} transform="rotate(-90 10 10)" />
                                     </svg>
                                 </div>
                             </div>
 
                             {/* Trend sparkline */}
                             <div className="flex items-center gap-2 mb-2">
-                                <span className="text-[9px] text-[#8b949e]">Trend</span>
+                                <span className="text-xs text-slate-500">Trend</span>
                                 <svg width="60" height="14" viewBox="0 0 60 12" className="flex-1">
                                     <polyline points="0,10 8,8 16,9 24,6 32,7 40,4 48,5 56,2 60,3" fill="none" stroke={w.trendColor} strokeWidth="1.5" strokeLinecap="round" />
                                 </svg>
-                                <span className="text-[9px] font-semibold" style={{ color: w.trendColor }}>{w.trend}</span>
+                                <span className="text-xs font-semibold" style={{ color: w.trendColor }}>{w.trend}</span>
                             </div>
 
                             {/* HPA / VPA status */}
-                            <div className="flex items-center gap-3 text-[9px] pt-2 border-t border-[#21262d]">
-                                <span className="text-[#8b949e]">HPA <span className="text-[#3fb950] font-semibold ml-0.5">● {w.hpa}</span></span>
-                                <span className="text-[#8b949e]">VPA <span className="text-[#58a6ff] font-semibold ml-0.5">{w.vpa}</span></span>
+                            <div className="flex items-center gap-3 border-t border-slate-200 pt-2 text-xs">
+                                <span className="text-slate-500">HPA <span className="ml-0.5 font-semibold text-emerald-600">● {w.hpa}</span></span>
+                                <span className="text-slate-500">VPA <span className="ml-0.5 font-semibold text-blue-600">{w.vpa}</span></span>
                             </div>
                         </div>
                     ))}
@@ -264,21 +267,23 @@ export function LiveScalingOverview() {
 
             {/* List view */}
             {filtered.length > 0 && view === "list" && (
-                <div className="space-y-1.5">
-                    {filtered.map((w, i) => (
-                        <div key={i} className="flex items-center gap-3 px-3 py-2 rounded-md bg-[#0d1117] border border-[#21262d] hover:border-[#30363d] transition-colors">
-                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: w.statusColor, boxShadow: `0 0 4px ${w.statusColor}` }} />
-                            <span className="text-[11px] font-semibold text-[#e6edf3] w-[120px] truncate">{w.name}</span>
-                            <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded shrink-0" style={{ background: `${w.statusColor}18`, color: w.statusColor }}>{w.status}</span>
-                            <span className="text-[10px] text-[#8b949e] font-mono">Current: <span className="text-[#e6edf3]">{w.current}</span></span>
-                            <span className="text-[10px] text-[#8b949e] font-mono">Rec: <span className="text-[#3fb950]">{w.recommended}</span></span>
-                            <span className="text-[10px] font-mono" style={{ color: w.cpu > 80 ? "#f85149" : "#e6edf3" }}>CPU {w.cpu}%</span>
-                            <span className="text-[10px] text-[#e6edf3] font-mono">MEM {w.memory}%</span>
-                            <span className="text-[9.5px] ml-auto" style={{ color: w.trendColor }}>{w.trend}</span>
-                        </div>
-                    ))}
+                <div className="overflow-x-auto wi-scrollbar">
+                    <div className="min-w-[720px] space-y-2">
+                        {filtered.map((w, i) => (
+                            <div key={i} className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2 transition-colors hover:border-slate-300 hover:bg-slate-50">
+                                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: w.statusColor }} />
+                                <span className="w-[120px] truncate text-xs font-semibold text-slate-900">{w.name}</span>
+                                <span className="shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold" style={{ background: `${w.statusColor}18`, color: w.statusColor }}>{w.status}</span>
+                                <span className="font-mono text-xs text-slate-500">Current: <span className="text-slate-900">{w.current}</span></span>
+                                <span className="font-mono text-xs text-slate-500">Rec: <span className="text-emerald-600">{w.recommended}</span></span>
+                                <span className="font-mono text-xs" style={{ color: w.cpu > 80 ? "#dc2626" : "#0f172a" }}>CPU {w.cpu}%</span>
+                                <span className="font-mono text-xs text-slate-900">MEM {w.memory}%</span>
+                                <span className="ml-auto text-xs" style={{ color: w.trendColor }}>{w.trend}</span>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             )}
-        </div>
+        </section>
     );
 }
